@@ -2246,7 +2246,7 @@ local function flyStart()
 		elseif k == Enum.KeyCode.A then flyKeys.l = false
 		elseif k == Enum.KeyCode.D then flyKeys.r = false
 		elseif k == Enum.KeyCode.Space then flyKeys.u = false
-		elseif k == Enum.KeyCode.LeftShift then flyKeys.d = false
+		elseif k == Enum.KeyCode.LeftShift then flyKeys.d = false end
 	end))
 
 	runSim("fly", function(dt)
@@ -2393,12 +2393,12 @@ if not lp.Character then
 	log("Karakter henüz yüklenmedi — respawn bekleniyor", "warn")
 end
 
--- ===== Admin Menü v2.2 (Void v2 dahil) - ayrı kapsamda =====
+-- ===== Admin Menü v3.0 (Void v2, eklenti sistemi, kısayollar) - ayrı kapsamda =====
 ;(function()
 --[[
-	Admin Menü v2.2  |  by rip
+	Admin Menü v3.0  |  by rip
 	LocalScript -> StarterPlayer > StarterPlayerScripts  (veya executor)
-	Sadece mobil (dokunmatik) kullanım için tasarlandı.
+	Mobil + PC. PC: RightShift menüyü açar/kapatır. "+" sekmesi: yapıştırılan kodu eklenti olarak ekler.
 	Bölümler: AYAR > DURUM > FLY > ÖNBELLEK > TEMA/UI > SAYFALAR > VOID > MODÜLLER > DÖNGÜLER
 ]]
 
@@ -2473,6 +2473,7 @@ local base = {}
 local T = {}                 -- T[key](bool): anahtarı koddan aç/kapat
 local counts, logs = {}, {}  -- koruma sayaçları / log satırları
 local dirty = false
+local H = {pkeys = {}, BIND = {mode = false}, keyOf = {}, relabel = {}, stepRef = {}} -- yardımcılar (local sayısını düşük tutar)
 local origZoom = lp.CameraMaxZoomDistance
 
 local function root() local c = lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
@@ -2497,41 +2498,81 @@ local function flag(key, msg)
 	if toastHook then toastHook(text) end
 end
 
+local function pushLog(text)
+	logs[#logs + 1] = ("[%s] %s"):format(os.date("%H:%M:%S"), text)
+	if #logs > 80 then table.remove(logs, 1) end
+	if logHook then logHook(logs[#logs]) end
+end
+
 ------------------------------------------------------------
 -- AYAR KAYDI (executor: writefile, aksi halde Attribute)
 ------------------------------------------------------------
-local SAVE_FILE = "AdminMenu_rip.json"
+local SAVE_FILE = "AdminMenu_rip_" .. tostring(game.PlaceId) .. ".json" -- OYUN BAŞINA ayrı ayar
+H.OLD_FILE   = "AdminMenu_rip.json"
+H.PLUG_FILE  = "AdminMenu_rip_plugins.json" -- eklentiler tüm oyunlarda ortak
+H.PLACE_ATTR = "AM_Settings_" .. tostring(game.PlaceId)
+H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = true, Return = true, Tab = true, RightShift = true}
 local themeIdx = 1
+local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
+local KEYS = {} -- tuş adı -> anahtar adı
 
-local function loadSaved()
+function H.read(file, attr)
 	local raw
 	if typeof(isfile) == "function" and typeof(readfile) == "function" then
-		local ok, res = pcall(function() if isfile(SAVE_FILE) then return readfile(SAVE_FILE) end end)
+		local ok, res = pcall(function() if isfile(file) then return readfile(file) end end)
 		if ok then raw = res end
 	end
-	raw = raw or lp:GetAttribute("AM_Settings")
+	raw = raw or lp:GetAttribute(attr)
 	if type(raw) ~= "string" then return nil end
 	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
 	return (ok and type(data) == "table") and data or nil
 end
 
-local function save()
-	local flags = {}
-	for _, k in ipairs(FLAGS) do if not NOSAVE[k] then flags[k] = S[k] end end
-	local ok, json = pcall(HttpService.JSONEncode, HttpService, {S = flags, CFG = CFG, theme = themeIdx})
+function H.write(file, attr, tbl)
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, tbl)
 	if not ok then return false end
-	if typeof(writefile) == "function" then return (pcall(writefile, SAVE_FILE, json)) end
-	lp:SetAttribute("AM_Settings", json)
-	return true
+	if typeof(writefile) == "function" then return (pcall(writefile, file, json)) end
+	return (pcall(function() lp:SetAttribute(attr, json) end))
 end
 
-local saved = loadSaved()
-if saved then
-	if type(saved.CFG) == "table" then
-		for k, v in pairs(saved.CFG) do if CFG[k] ~= nil and type(v) == "number" then CFG[k] = v end end
-	end
-	if type(saved.theme) == "number" then themeIdx = saved.theme end
+function H.collect()
+	local flags = {}
+	for _, k in ipairs(FLAGS) do if not NOSAVE[k] then flags[k] = S[k] end end
+	return {S = flags, CFG = CFG, theme = themeIdx, ui = UI, keys = KEYS}
 end
+
+local function save()
+	return H.write(SAVE_FILE, H.PLACE_ATTR, H.collect())
+end
+
+-- skipWin = true: pencere konumu/boyutu içe aktarılmaz
+function H.merge(data, skipWin)
+	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number"}
+	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
+	if type(data.CFG) == "table" then
+		for k, v in pairs(data.CFG) do if CFG[k] ~= nil and type(v) == "number" then CFG[k] = v end end
+	end
+	if type(data.theme) == "number" then themeIdx = data.theme end
+	if type(data.ui) == "table" then
+		for k, v in pairs(data.ui) do
+			if k == "collapsed" then
+				if type(v) == "table" then UI.collapsed = v end
+			elseif ALLOW[k] and type(v) == ALLOW[k] and not (skipWin and WIN[k]) then
+				UI[k] = v
+			end
+		end
+	end
+	if type(data.keys) == "table" then
+		for k in pairs(KEYS) do KEYS[k] = nil end
+		for k, v in pairs(data.keys) do
+			if type(k) == "string" and type(v) == "string" then KEYS[k] = v end
+		end
+	end
+end
+
+local saved = H.read(SAVE_FILE, H.PLACE_ATTR) or H.read(H.OLD_FILE, "AM_Settings")
+if saved then H.merge(saved) end
+for kn, f in pairs(KEYS) do H.keyOf[f] = kn end
 
 ------------------------------------------------------------
 -- FLY (LinearVelocity + AlignOrientation)
@@ -2738,10 +2779,17 @@ end
 ------------------------------------------------------------
 local vp = workspace.CurrentCamera.ViewportSize
 local startW, startH = math.floor(vp.X * 0.6), math.floor(vp.Y * 0.86)
+H.sx, H.sy = math.floor((vp.X - startW) / 2), math.floor((vp.Y - startH) / 2)
+if UI.w and UI.h and UI.x and UI.y and vp.X > 100 then -- kayıtlı pencere konumu/boyutu
+	startW, startH = math.clamp(UI.w, 320, vp.X), math.clamp(UI.h, 240, vp.Y)
+	H.sx = math.clamp(UI.x, 0, math.max(0, vp.X - startW))
+	H.sy = math.clamp(UI.y, 0, math.max(0, vp.Y - startH))
+end
 
 local main = Instance.new("Frame")
 main.Size = UDim2.fromOffset(startW, startH)
-main.Position = UDim2.fromOffset(math.floor((vp.X - startW) / 2), math.floor((vp.Y - startH) / 2))
+main.Position = UDim2.fromOffset(H.sx, H.sy)
+main.BackgroundTransparency = UI.op
 main.BorderSizePixel = 0
 main.Active = true
 main.Parent = gui
@@ -2808,7 +2856,7 @@ paint(function() mini.BackgroundColor3 = COL.off end)
 
 -- Açma butonu: çizilmiş simge + sürüklenebilir (kısa dokunuş = menüyü aç)
 local openB = Instance.new("TextButton")
-openB.Position = UDim2.new(0, 10, 0.45, 0)
+openB.Position = UI.ox and UDim2.fromOffset(math.clamp(UI.ox, 0, math.max(0, vp.X - 46)), math.clamp(UI.oy or 0, 0, math.max(0, vp.Y - 46))) or UDim2.new(0, 10, 0.45, 0)
 openB.Size = UDim2.new(0, 46, 0, 46)
 openB.Text = ""
 openB.AutoButtonColor = false
@@ -2822,8 +2870,33 @@ openStroke.Parent = openB
 paint(function() openStroke.Color = COL.tabOn end)
 gripIcon(openB, 8, 3)
 
-bind(mini.Activated, function() main.Visible = false openB.Visible = true end)
-makeDrag(openB, openB, function() main.Visible = true openB.Visible = false end)
+function H.toggleMenu()
+	local show = not main.Visible
+	main.Visible = show
+	openB.Visible = not show
+end
+bind(mini.Activated, H.toggleMenu)
+makeDrag(openB, openB, H.toggleMenu)
+
+-- pencere/buton konumu değişince kaydetmek için işaretle (yavaş döngüden çağrılır)
+function H.track()
+	if main.Visible then
+		local ap, sz = main.AbsolutePosition, main.AbsoluteSize
+		local x, y, w, h = math.floor(ap.X), math.floor(ap.Y), math.floor(sz.X), math.floor(sz.Y)
+		if x ~= UI.x or y ~= UI.y or w ~= UI.w or h ~= UI.h then
+			UI.x, UI.y, UI.w, UI.h = x, y, w, h
+			dirty = true
+		end
+	end
+	if openB.Visible then
+		local ap = openB.AbsolutePosition
+		local x, y = math.floor(ap.X), math.floor(ap.Y)
+		if x ~= UI.ox or y ~= UI.oy then
+			UI.ox, UI.oy = x, y
+			dirty = true
+		end
+	end
+end
 
 -- Boyutlandırma tutamacı (sağ alt köşe)
 local grip = Instance.new("Frame")
@@ -2890,7 +2963,7 @@ search.Parent = main
 corner(search, 8)
 paint(function() search.BackgroundColor3 = COL.off end)
 
-local pages, tabs, pageOrder, items, cnt = {}, {}, {}, {}, {}
+local pages, tabs, pageOrder, items, cnt, grids, curSec = {}, {}, {}, {}, {}, {}, {}
 local curTab
 local function paintTabs()
 	for k, t in pairs(tabs) do t.BackgroundColor3 = (k == curTab) and COL.tabOn or COL.tab end
@@ -2903,14 +2976,15 @@ local function showTab(n)
 end
 
 -- kind: "grid" (2 sütun düğme) | "list" (tam genişlik satır)
-local function newPage(name, kind)
+local function newPage(name, kind, label)
 	local t = Instance.new("TextButton")
 	t.Size = UDim2.new(0, 92, 1, 0)
 	t.LayoutOrder = #pageOrder + 1
 	t.TextColor3 = Color3.new(1, 1, 1)
 	t.Font = Enum.Font.GothamBold
 	t.TextSize = 14
-	t.Text = name
+	t.Text = label or name
+	t.BackgroundTransparency = UI.op * 0.8
 	t.Parent = tabBar
 	corner(t, 8)
 	tabs[name] = t
@@ -2928,7 +3002,8 @@ local function newPage(name, kind)
 	p.Parent = main
 	if kind == "grid" then
 		local g = Instance.new("UIGridLayout")
-		g.CellSize = UDim2.new(0.5, -5, 0, 40)
+		g.CellSize = UDim2.new(0.5, -5, 0, UI.big and 56 or 40)
+		grids[#grids + 1] = g
 		g.CellPadding = UDim2.new(0, 6, 0, 6)
 		g.SortOrder = Enum.SortOrder.LayoutOrder
 		g.Parent = p
@@ -2949,25 +3024,40 @@ local function btn(page, text, cb, searchName, noPaint)
 	local b = Instance.new("TextButton")
 	b.TextColor3 = Color3.new(1, 1, 1)
 	b.Font = Enum.Font.GothamMedium
-	b.TextSize = 14
+	b.TextSize = UI.big and 16 or 14
 	b.TextWrapped = true
 	b.Text = text
+	b.BackgroundTransparency = UI.op * 0.8
 	b.LayoutOrder = nextOrder(page)
 	b.Parent = page
 	corner(b, 8)
-	if not noPaint then paint(function() b.BackgroundColor3 = COL.off end) end
+	local pf
+	if not noPaint then pf = paint(function() b.BackgroundColor3 = COL.off end) end
 	if cb then bind(b.Activated, function() cb(b) end) end
-	items[#items + 1] = {b = b, page = page, name = fold(searchName or text)}
+	items[#items + 1] = {b = b, page = page, name = fold(searchName or text), sec = curSec[page], pf = pf}
 	return b
 end
 
 local repaintQuick = function() end
 
 local function tog(page, name, key, onChange)
-	local b = btn(page, name .. ": KAPALI", function() T[key](not S[key]) end, name, true)
+	local b
+	local function label(v)
+		local kn = H.keyOf[key]
+		return name .. (kn and (" [" .. kn .. "]") or "") .. (v and ": AÇIK" or ": KAPALI")
+	end
+	b = btn(page, label(false), function()
+		if H.BIND.mode then
+			H.BIND.pending = key
+			toastHook("Şimdi klavyede bir tuşa bas (Esc = tuşu kaldır)")
+			return
+		end
+		T[key](not S[key])
+	end, name, true)
+	H.relabel[key] = function() b.Text = label(S[key]) end
 	T[key] = function(v)
 		S[key] = v
-		b.Text = name .. (v and ": AÇIK" or ": KAPALI")
+		b.Text = label(v)
 		b.BackgroundColor3 = v and COL.on or COL.off
 		if onChange then onChange(v) end
 		repaintQuick()
@@ -2985,34 +3075,89 @@ local function hold(page, text, onDown, onUp)
 end
 
 local function stepBtn(page, name, key, lo, hi, step)
-	btn(page, name .. ": " .. CFG[key], function(b)
+	local sb = btn(page, name .. ": " .. CFG[key], function(b)
 		CFG[key] += step
 		if CFG[key] > hi + 1e-6 then CFG[key] = lo end
 		b.Text = name .. ": " .. CFG[key]
 		dirty = true
 	end, name)
+	H.stepRef[#H.stepRef + 1] = function() sb.Text = name .. ": " .. CFG[key] end
 end
 
 local function setAll(list, v)
 	for _, k in ipairs(list) do if T[k] then T[k](v) end end
 end
 
--- Arama filtresi: eşleşmeyen düğmeleri gizler, mevcut sayfada sonuç yoksa eşleşen ilk sayfaya geçer
+-- Arama filtresi + bölüm (açılıp kapanan) mantığı.
+-- Izgara 2 sütunlu olduğu için bölüm başlığı hep 1. sütuna gelsin diye gerekirse boşluk (pad) eklenir.
 local function filter()
 	local q = fold(search.Text)
-	local hits = {}
+	local hits, n = {}, {}
 	for _, it in ipairs(items) do
-		local show = q == "" or it.name:find(q, 1, true) ~= nil
-		it.b.Visible = show
-		if show then hits[it.page] = (hits[it.page] or 0) + 1 end
+		local pg = it.page
+		if it.header then
+			local on = q == ""
+			it.b.Visible = on
+			it.spacer.Visible = on
+			local c = n[pg] or 0
+			if on then
+				local needPad = c % 2 == 1
+				it.pad.Visible = needPad
+				c = c + (needPad and 1 or 0) + 2
+			else
+				it.pad.Visible = false
+			end
+			n[pg] = c
+		else
+			local show
+			if q == "" then
+				show = not (it.sec and it.sec.collapsed)
+			else
+				show = it.name:find(q, 1, true) ~= nil
+			end
+			it.b.Visible = show
+			if show then
+				hits[pg] = (hits[pg] or 0) + 1
+				n[pg] = (n[pg] or 0) + 1
+			end
+		end
 	end
 	if q ~= "" and curTab and not hits[pages[curTab]] then
-		for _, n in ipairs(pageOrder) do
-			if hits[pages[n]] then showTab(n) break end
+		for _, nm in ipairs(pageOrder) do
+			if hits[pages[nm]] then showTab(nm) break end
 		end
 	end
 end
 bind(search:GetPropertyChangedSignal("Text"), filter)
+
+-- Açılıp kapanan bölüm başlığı (sadece 2 sütunlu "grid" sayfalarda)
+local function section(page, title)
+	local sec = {collapsed = UI.collapsed[title] == true}
+	curSec[page] = nil
+	local pad = Instance.new("Frame")
+	pad.BackgroundTransparency = 1
+	pad.LayoutOrder = nextOrder(page)
+	pad.Visible = false
+	pad.Parent = page
+	local hb
+	hb = btn(page, "", function()
+		sec.collapsed = not sec.collapsed
+		UI.collapsed[title] = sec.collapsed or nil
+		hb.Text = (sec.collapsed and "[+] " or "[-] ") .. title
+		filter()
+		dirty = true
+	end, title, true)
+	hb.Font = Enum.Font.GothamBold
+	hb.Text = (sec.collapsed and "[+] " or "[-] ") .. title
+	paint(function() hb.BackgroundColor3 = COL.tab end)
+	local sp = Instance.new("Frame")
+	sp.BackgroundTransparency = 1
+	sp.LayoutOrder = nextOrder(page)
+	sp.Parent = page
+	local it = items[#items]
+	it.header, it.pad, it.spacer = true, pad, sp
+	curSec[page] = sec
+end
 
 ------------------------------------------------------------
 -- BİLDİRİM (toast) + BİLGİ PANELİ
@@ -3178,6 +3323,37 @@ local function voidGo(timed, reason)
 	return true
 end
 
+-- VOID V2: 0.7 sn çok aşağıya (0, -500, 0) ışınlan, sonra eski yere dön.
+-- Düşen parça sınırı geçici olarak -1000'e alınır, 0.9 sn sonra eski değerine döner.
+function H.voidV2()
+	local r = root()
+	if H.v2busy or inVoid or not r then return end
+	H.v2busy = true
+
+	local oldHeight = workspace.FallenPartsDestroyHeight
+	local ok = pcall(function() workspace.FallenPartsDestroyHeight = -1000 end)
+	-- sınır değiştirilemezse ölmemek için sınırın üstünde kal
+	local y = ok and -500 or (oldHeight + 60)
+
+	voidOrigin = r.CFrame
+	if not groundBelow(voidOrigin) and lastSafe then voidOrigin = lastSafe end
+	inVoid = true -- anti-TP / anti-void geri çekmesin
+	voidTok += 1
+	local my = voidTok
+	tpGrace = 1
+	r.AssemblyLinearVelocity = Vector3.zero
+	r.AssemblyAngularVelocity = Vector3.zero
+	r.CFrame = CFrame.new(0, y, 0) * r.CFrame.Rotation
+
+	task.delay(0.7, function()
+		if inVoid and voidTok == my then voidBack() end
+		task.delay(0.2, function()
+			if ok then pcall(function() workspace.FallenPartsDestroyHeight = oldHeight end) end
+			H.v2busy = false
+		end)
+	end)
+end
+
 ------------------------------------------------------------
 -- SAYFALAR
 ------------------------------------------------------------
@@ -3208,6 +3384,9 @@ local PK = newPage("Konum", "list")
 local PP = newPage("Oyuncu", "list")
 local PL = newPage("Log", "list")
 local P5 = newPage("Ayar", "grid")
+newPage("Eklenti", "list", "+") -- sekme çubuğunun sonundaki "+" : yeni özellik/menü ekle
+tabs["Eklenti"].LayoutOrder = 1000
+tabs["Eklenti"].Size = UDim2.new(0, 46, 1, 0)
 
 -- HAREKET
 tog(P1, "Fly", "fly", function(on) if on then flyOn() elseif flyLV then flyOff() end end)
@@ -3237,8 +3416,10 @@ tog(P2, "Anti-Fall Damage", "antifall")
 tog(P2, "Anti-Camera Lock", "anticam")
 
 -- VOID / ANTI-BANG
+section(PV, "Void")
 tog(PV, "Anti-Bang / Yakın Takip", "antibang")
 btn(PV, "Void'e Kaç (süreli)", function() voidGo(true, "Manuel void") end)
+btn(PV, "Void v2", function() H.voidV2() end)
 tog(PV, "Void'de Kal (sürekli)", "voidhold", function(on)
 	if on then
 		if not voidGo(false, "Void'de kalma") then T.voidhold(false) end
@@ -3247,10 +3428,12 @@ tog(PV, "Void'de Kal (sürekli)", "voidhold", function(on)
 	end
 end)
 btn(PV, "Void'den Geri Dön", function() voidBack() end)
+tog(PV, "Hızlı Bar (ekranda)", "quickbar", function(on) end)
+section(PV, "Counterattack")
 btn(PV, "Counterattack (şimdi)", function() counterStart() end)
 tog(PV, "Counterattack Butonu", "counterbtn")
 stepBtn(PV, "Counter Süre (ms)", "cHold", 100, 1000, 100)
-tog(PV, "Hızlı Bar (ekranda)", "quickbar", function(on) end)
+section(PV, "Void Ayarları")
 stepBtn(PV, "Bang Mesafe", "bangDist", 3, 10, 1)
 stepBtn(PV, "Bang Süre (sn)", "bangTime", 0.5, 3, 0.5)
 stepBtn(PV, "Void Süre (sn)", "voidStay", 1.5, 8, 0.5)
@@ -3381,6 +3564,7 @@ local addPos = btn(PK, "＋ Bu Konumu Kaydet", function(b)
 	rebuildPos()
 end, "Konum kaydet")
 addPos.LayoutOrder = 1
+addPos.Size = UDim2.new(1, 0, 0, 36)
 cnt[PK] = 1000 -- konum satırları kayıt düğmesinin altına gelir (aşağıda sıralanır)
 
 -- OYUNCU
@@ -3487,17 +3671,618 @@ logHook = function(line)
 end
 
 -- AYAR
-btn(P5, "Tema: " .. THEMES[themeIdx].n, function(b)
-	applyTheme(themeIdx + 1)
-	b.Text = "Tema: " .. THEMES[themeIdx].n
-end, "Tema renk")
-btn(P5, "Profil: Hafif", function() setAll(ANTI, false) setAll({"antifling", "antivoid", "antiragdoll", "antiafk"}, true) end, "Profil hafif")
-btn(P5, "Profil: Tam Koruma", function() setAll(ANTI, true) end, "Profil tam koruma")
-btn(P5, "Profil: Test (hepsi kapalı)", function() setAll(ANTI, false) end, "Profil test")
-tog(P5, "Bildirim (toast)", "toast")
-btn(P5, "Ayarları Kaydet", function()
-	toastHook(save() and "Ayarlar kaydedildi" or "Kaydedilemedi")
-end, "Ayarlari kaydet")
+do
+	local themeBtn, opBtn, bigBtn, bindBtn, ioBox
+	local OPS = {0, 0.15, 0.3, 0.45}
+	local function opText() return "Saydamlık: %" .. math.floor(UI.op * 100 + 0.5) end
+	local function bigText() return "Büyük Buton: " .. (UI.big and "AÇIK" or "KAPALI") end
+	local function bindText() return "Tuş Atama: " .. (H.BIND.mode and "AÇIK" or "KAPALI") end
+
+	function H.applyOp()
+		main.BackgroundTransparency = UI.op
+		for _, it in ipairs(items) do
+			if it.b:IsA("GuiButton") then it.b.BackgroundTransparency = UI.op * 0.8 end
+		end
+		for _, t in pairs(tabs) do t.BackgroundTransparency = UI.op * 0.8 end
+	end
+
+	function H.applyBig()
+		for i = #grids, 1, -1 do
+			local g = grids[i]
+			if g.Parent then
+				g.CellSize = UDim2.new(0.5, -5, 0, UI.big and 56 or 40)
+			else
+				table.remove(grids, i)
+			end
+		end
+		for _, it in ipairs(items) do
+			if it.b:IsA("GuiButton") then it.b.TextSize = UI.big and 16 or 14 end
+		end
+	end
+
+	function H.refreshUI()
+		themeBtn.Text = "Tema: " .. THEMES[themeIdx].n
+		opBtn.Text = opText()
+		bigBtn.Text = bigText()
+		bindBtn.Text = bindText()
+		for _, f in ipairs(H.stepRef) do f() end
+	end
+
+	section(P5, "Görünüm")
+	themeBtn = btn(P5, "Tema: " .. THEMES[themeIdx].n, function()
+		applyTheme(themeIdx + 1)
+		themeBtn.Text = "Tema: " .. THEMES[themeIdx].n
+	end, "Tema renk")
+	opBtn = btn(P5, opText(), function()
+		local idx = 1
+		for i, v in ipairs(OPS) do if math.abs(v - UI.op) < 0.01 then idx = i end end
+		UI.op = OPS[idx % #OPS + 1]
+		H.applyOp()
+		opBtn.Text = opText()
+		dirty = true
+	end, "Saydamlik seffaflik")
+	bigBtn = btn(P5, bigText(), function()
+		UI.big = not UI.big
+		H.applyBig()
+		bigBtn.Text = bigText()
+		dirty = true
+	end, "Buyuk buton mobil")
+	btn(P5, "Pencereyi Sıfırla", function()
+		local v = workspace.CurrentCamera.ViewportSize
+		local w, h = math.floor(v.X * 0.6), math.floor(v.Y * 0.86)
+		main.Size = UDim2.fromOffset(w, h)
+		main.Position = UDim2.fromOffset(math.floor((v.X - w) / 2), math.floor((v.Y - h) / 2))
+		openB.Position = UDim2.new(0, 10, 0.45, 0)
+		dirty = true
+	end, "Pencere konum sifirla ortala")
+	tog(P5, "Bildirim (toast)", "toast")
+
+	section(P5, "Tuşlar")
+	bindBtn = btn(P5, bindText(), function()
+		H.BIND.mode = not H.BIND.mode
+		H.BIND.pending = nil
+		bindBtn.Text = bindText()
+		if H.BIND.mode then toastHook("Bir anahtara dokun, sonra klavyede tuşa bas") end
+	end, "Tus atama klavye kisayol")
+	btn(P5, "Tüm Tuşları Sıfırla", function()
+		for k in pairs(KEYS) do KEYS[k] = nil end
+		for k in pairs(H.keyOf) do H.keyOf[k] = nil end
+		for _, f in pairs(H.relabel) do f() end
+		dirty = true
+		toastHook("Tuş atamaları silindi")
+	end, "Tuslari sifirla")
+	btn(P5, "Kısayollar (bilgi)", function()
+		showInfo("RightShift: menüyü aç/kapat\nTuş Atama'yı aç > bir anahtara dokun > klavyede tuşa bas.\nEsc: tuşu kaldır.")
+	end, "Kisayollar bilgi")
+
+	section(P5, "Veri")
+	btn(P5, "Ayarları Kaydet", function()
+		toastHook(save() and "Ayarlar kaydedildi" or "Kaydedilemedi")
+	end, "Ayarlari kaydet")
+	btn(P5, "Ayarı Dışa Aktar", function()
+		local json = H.exportJson()
+		ioBox.Text = json
+		if typeof(setclipboard) == "function" then
+			pcall(setclipboard, json)
+			toastHook("Panoya kopyalandı")
+		else
+			toastHook("Kutuya yazıldı, elle kopyala")
+		end
+	end, "Disa aktar kopyala export")
+	ioBox = Instance.new("TextBox")
+	ioBox.LayoutOrder = nextOrder(P5)
+	ioBox.ClearTextOnFocus = false
+	ioBox.PlaceholderText = "İçe aktarılacak ayarı yapıştır"
+	ioBox.PlaceholderColor3 = Color3.fromRGB(140, 140, 160)
+	ioBox.TextColor3 = Color3.new(1, 1, 1)
+	ioBox.Font = Enum.Font.Gotham
+	ioBox.TextSize = 11
+	ioBox.TextWrapped = false
+	ioBox.ClipsDescendants = true
+	ioBox.Text = ""
+	ioBox.Parent = P5
+	corner(ioBox, 8)
+	paint(function() ioBox.BackgroundColor3 = COL.off end)
+	items[#items + 1] = {b = ioBox, page = P5, name = "ice aktar yapistir kutu", sec = curSec[P5]}
+	btn(P5, "İçe Aktar (kutudan)", function() H.importJson(ioBox.Text) end, "Ice aktar import")
+
+	function H.exportJson()
+		local d = H.collect()
+		d.plugins = H.pluginList and H.pluginList() or {}
+		local ok, json = pcall(HttpService.JSONEncode, HttpService, d)
+		return ok and json or ""
+	end
+
+	function H.importJson(text)
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, text)
+		if not ok or type(data) ~= "table" then toastHook("Geçersiz ayar metni") return end
+		H.merge(data, true)
+		for k in pairs(H.keyOf) do H.keyOf[k] = nil end
+		for kn, f in pairs(KEYS) do H.keyOf[f] = kn end
+		if type(data.S) == "table" then
+			for _, k in ipairs(FLAGS) do
+				if not NOSAVE[k] and type(data.S[k]) == "boolean" and T[k] then T[k](data.S[k]) end
+			end
+		end
+		applyTheme(themeIdx)
+		for _, f in pairs(H.relabel) do f() end
+		H.applyOp()
+		H.applyBig()
+		filter()
+		H.refreshUI()
+		local added = H.importPlugins and H.importPlugins(data.plugins) or 0
+		dirty = true
+		toastHook("İçe aktarıldı" .. (added > 0 and (" · " .. added .. " eklenti (kapalı)") or ""))
+	end
+
+	section(P5, "Profil")
+	btn(P5, "Profil: Hafif", function() setAll(ANTI, false) setAll({"antifling", "antivoid", "antiragdoll", "antiafk"}, true) end, "Profil hafif")
+	btn(P5, "Profil: Tam Koruma", function() setAll(ANTI, true) end, "Profil tam koruma")
+	btn(P5, "Profil: Test (hepsi kapalı)", function() setAll(ANTI, false) end, "Profil test")
+
+	section(P5, "Menü")
+end
+
+------------------------------------------------------------
+-- EKLENTİLER ("+" sekmesi): yapıştırılan kod menüye otomatik özellik ekler.
+-- Kayıt tüm oyunlarda ortaktır (AdminMenu_rip_plugins.json): bir kere ekle, hep gelsin.
+------------------------------------------------------------
+H.AI_PROMPT = [==[Roblox Luau için, "Admin Menü" adlı menüye yapıştırılacak bir EKLENTİ kodu yaz. Kod executor / LocalScript ortamında (client-side) çalışır. Şu kurallara uy:
+
+KURALLAR
+1. Kodun ilk satırı tam olarak şu olmalı: local AM = ...
+2. Tek parça kod yaz, return gerekmez. Açıklamayı kod bloğunun dışına yaz.
+3. Menüye özellik eklemek için SADECE aşağıdaki AM fonksiyonlarını kullan. Kendi ScreenGui'ni yapma.
+4. Sonsuz döngü için while true veya task.spawn kullanma. AM.loop(function(dt) ... end) kullan.
+5. Olay bağlamak için AM.on(signal, fn) kullan. Eklenti kapanınca bağlantılar otomatik temizlenir.
+6. Eklenti kapanınca değiştirdiğin şeyleri geri almak için AM.cleanup(function() ... end) kullan.
+7. Buton ve yazılar Türkçe olsun. Mobil ve PC'de çalışsın.
+8. Karakter yoksa AM.root() ve AM.hum() nil döner, mutlaka kontrol et.
+
+AM FONKSİYONLARI
+AM.page(ad)                              sayfa (sekme) oluşturur. Yeni ad = yeni sekme. Hazır sekmeler: "Hareket", "Koruma", "Void", "Gelişmiş", "Araçlar", "Ayar"
+AM.button(sayfa, yazı, fn)               buton ekler. Basınca fn(buton) çalışır.
+AM.toggle(sayfa, yazı, fn, varsayılan)   aç/kapat anahtarı. fn(açıkMı) çağrılır. (buton, ayarla) döner; ayarla(true/false) ile koddan değiştirilir.
+AM.stepper(sayfa, yazı, başlangıç, min, maks, adım, fn)   her basışta değer artar, sona gelince başa döner. fn(değer) çağrılır.
+AM.loop(fn)                              her karede fn(dt) çalışır (Heartbeat).
+AM.on(signal, fn)                        olay bağlar. Örn: AM.on(workspace.ChildAdded, function(c) end)
+AM.keybind("F", fn)                      PC klavye tuşu (Enum.KeyCode adı).
+AM.cleanup(fn)                           eklenti kapatılırken çalışır.
+AM.toast(yazı)                           ekranda kısa bildirim.
+AM.log(yazı)                             Log sekmesine satır ekler.
+AM.root()  AM.hum()  AM.player           HumanoidRootPart, Humanoid (nil olabilir), LocalPlayer
+AM.flag("fly")  AM.setFlag("fly", true)  menünün kendi anahtarlarını okur / değiştirir (fly, noclip, speed, infjump, antifling, antivoid, antibang ...)
+AM.CFG                                   menü sayıları (flySpeed, walkSpeed ...). Sadece oku.
+AM.save(anahtar, değer)  AM.load(anahtar, varsayılan)   eklentiye özel kalıcı kayıt (sayı, yazı, boolean, tablo).
+
+ÖRNEK
+local AM = ...
+local sayfa = AM.page("Örnek")
+
+local eskiZiplama
+AM.toggle(sayfa, "Yüksek Zıplama", function(acik)
+	local h = AM.hum()
+	if not h then return end
+	h.UseJumpPower = true
+	if acik then
+		eskiZiplama = h.JumpPower
+		h.JumpPower = 120
+	elseif eskiZiplama then
+		h.JumpPower = eskiZiplama
+	end
+end)
+
+AM.stepper(sayfa, "Hız", 16, 16, 100, 12, function(deger)
+	local h = AM.hum()
+	if h then h.WalkSpeed = deger end
+end)
+
+AM.button(sayfa, "Konumu Göster", function()
+	local r = AM.root()
+	if r then AM.toast(tostring(r.Position)) end
+end)
+
+ŞİMDİ ŞU ÖZELLİĞİ YAZ:
+]==]
+
+do
+	local PLG = pages["Eklenti"]
+	local plugins, rows, editing = {}, {}, nil
+	local nameBox, codeBox, addBtn
+	local rebuild
+	local ADD_TEXT = "＋ Ekle ve Çalıştır"
+
+	local function trim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+	function H.savePlugins()
+		local list = {}
+		for _, pl in ipairs(plugins) do
+			list[#list + 1] = {name = pl.name, code = pl.code, on = pl.on, data = pl.data}
+		end
+		return H.write(H.PLUG_FILE, "AM_Plugins", {plugins = list})
+	end
+
+	local function dropItem(b)
+		for i = #items, 1, -1 do
+			local it = items[i]
+			if it.b == b then
+				if it.pf then
+					for j = #paints, 1, -1 do
+						if paints[j] == it.pf then table.remove(paints, j) break end
+					end
+				end
+				table.remove(items, i)
+			end
+		end
+	end
+
+	local function removePage(name)
+		local p, t = pages[name], tabs[name]
+		pages[name], tabs[name] = nil, nil
+		for i, n in ipairs(pageOrder) do
+			if n == name then table.remove(pageOrder, i) break end
+		end
+		for i = #items, 1, -1 do
+			if items[i].page == p then table.remove(items, i) end
+		end
+		if p then p:Destroy() end
+		if t then t:Destroy() end
+		if curTab == name then showTab("Hareket") end
+	end
+
+	local function perr(pl, where, e)
+		pushLog(("Eklenti hatası [%s] %s: %s"):format(pl.name, where, tostring(e)))
+		toastHook("Eklenti hatası: " .. pl.name .. " (Log'a bak)")
+	end
+
+	-- Eklentinin oluşturduğu her şey (buton, sekme, bağlantı, tuş) kapanınca temizlenir
+	local function stopPlugin(pl)
+		local rt = pl.rt
+		if not rt then return end
+		pl.rt = nil
+		for i = #rt.cleanups, 1, -1 do pcall(rt.cleanups[i]) end
+		for _, c in ipairs(rt.conns) do pcall(function() c:Disconnect() end) end
+		for _, k in ipairs(rt.keys) do
+			local list = H.pkeys[k[1]]
+			if list then
+				for i = #list, 1, -1 do
+					if list[i] == k[2] then table.remove(list, i) end
+				end
+			end
+		end
+		for _, o in ipairs(rt.objs) do
+			dropItem(o)
+			pcall(function() o:Destroy() end)
+		end
+		for _, n in ipairs(rt.pages) do removePage(n) end
+	end
+
+	local function makeAPI(pl, rt)
+		local api = {player = lp, CFG = CFG, S = S, name = pl.name}
+		api.root, api.hum = root, hum
+
+		local function pageOf(p)
+			if typeof(p) == "Instance" then return p end
+			local name = tostring(p)
+			if pages[name] then return pages[name] end
+			local pg = newPage(name, "grid")
+			rt.pages[#rt.pages + 1] = name
+			return pg
+		end
+
+		function api.page(name) return pageOf(name) end
+
+		function api.button(p, text, fn)
+			local b = btn(pageOf(p), tostring(text), function(bb)
+				local ok, e = pcall(fn, bb)
+				if not ok then perr(pl, "buton", e) end
+			end)
+			rt.objs[#rt.objs + 1] = b
+			return b
+		end
+
+		function api.toggle(p, text, fn, default)
+			text = tostring(text)
+			local on = default == true
+			local b
+			local function setOn(v)
+				on = v
+				b.Text = text .. (on and ": AÇIK" or ": KAPALI")
+				b.BackgroundColor3 = on and COL.on or COL.off
+				local ok, e = pcall(fn, on)
+				if not ok then perr(pl, "anahtar", e) end
+			end
+			b = btn(pageOf(p), text .. (on and ": AÇIK" or ": KAPALI"), function() setOn(not on) end, text, true)
+			items[#items].pf = paint(function() b.BackgroundColor3 = on and COL.on or COL.off end)
+			rt.objs[#rt.objs + 1] = b
+			rt.cleanups[#rt.cleanups + 1] = function()
+				if on then
+					on = false
+					pcall(fn, false)
+				end
+			end
+			if on then pcall(fn, true) end
+			return b, setOn
+		end
+
+		function api.stepper(p, text, start, lo, hi, step, fn)
+			text = tostring(text)
+			local v = start or lo
+			local b
+			b = btn(pageOf(p), text .. ": " .. v, function()
+				v += step
+				if v > hi + 1e-6 then v = lo end
+				b.Text = text .. ": " .. v
+				local ok, e = pcall(fn, v)
+				if not ok then perr(pl, "ayar", e) end
+			end, text)
+			rt.objs[#rt.objs + 1] = b
+			return b
+		end
+
+		function api.loop(fn)
+			local c
+			c = RS.Heartbeat:Connect(function(dt)
+				local ok, e = pcall(fn, dt)
+				if not ok then
+					c:Disconnect()
+					perr(pl, "döngü", e)
+				end
+			end)
+			rt.conns[#rt.conns + 1] = c
+			return c
+		end
+
+		function api.on(signal, fn)
+			local c = signal:Connect(function(...)
+				local ok, e = pcall(fn, ...)
+				if not ok then perr(pl, "olay", e) end
+			end)
+			rt.conns[#rt.conns + 1] = c
+			return c
+		end
+
+		function api.keybind(keyName, fn)
+			keyName = tostring(keyName)
+			local list = H.pkeys[keyName]
+			if not list then
+				list = {}
+				H.pkeys[keyName] = list
+			end
+			local entry = {fn = fn, pl = pl}
+			list[#list + 1] = entry
+			rt.keys[#rt.keys + 1] = {keyName, entry}
+		end
+
+		function api.cleanup(fn) rt.cleanups[#rt.cleanups + 1] = fn end
+		function api.toast(msg) toastHook(tostring(msg)) end
+		function api.log(msg) pushLog("[" .. pl.name .. "] " .. tostring(msg)) end
+		function api.flag(key) return S[key] end
+		function api.setFlag(key, v) if T[key] then T[key](v == true) end end
+
+		function api.save(k, v)
+			if type(k) ~= "string" then return false end
+			if v ~= nil and not pcall(HttpService.JSONEncode, HttpService, v) then return false end
+			pl.data[k] = v
+			H.savePlugins()
+			return true
+		end
+		function api.load(k, default)
+			local v = pl.data[k]
+			if v == nil then return default end
+			return v
+		end
+		return api
+	end
+
+	local function runPlugin(pl)
+		if pl.rt then return true end
+		local fn, err
+		if typeof(loadstring) ~= "function" then
+			err = "loadstring yok (executor gerekli)"
+		else
+			fn, err = loadstring(pl.code, "=" .. pl.name)
+		end
+		if not fn then
+			pushLog(("Eklenti derlenemedi [%s]: %s"):format(pl.name, tostring(err)))
+			toastHook("Eklenti çalışmadı (Log'a bak)")
+			return false
+		end
+		local rt = {conns = {}, objs = {}, cleanups = {}, pages = {}, keys = {}}
+		pl.rt = rt
+		local api = makeAPI(pl, rt)
+		-- kod "AM" yazarsa da çalışsın (local AM = ... unutulursa)
+		if typeof(setfenv) == "function" and typeof(getfenv) == "function" then
+			pcall(function() setfenv(fn, setmetatable({AM = api}, {__index = getfenv(fn)})) end)
+		end
+		task.spawn(function()
+			local ok, e = pcall(fn, api)
+			if not ok then
+				perr(pl, "başlatma", e)
+				if pl.rt == rt then stopPlugin(pl) end
+				if rebuild then rebuild() end
+			end
+		end)
+		return true
+	end
+	H.runPlugin = runPlugin
+
+	function H.stopAll()
+		for _, pl in ipairs(plugins) do stopPlugin(pl) end
+	end
+
+	function H.pluginList()
+		local list = {}
+		for _, pl in ipairs(plugins) do
+			list[#list + 1] = {name = pl.name, code = pl.code, on = pl.on, data = pl.data}
+		end
+		return list
+	end
+
+	-- içe aktarılan eklentiler GÜVENLİK için kapalı gelir; "Aç" ile sen çalıştırırsın
+	function H.importPlugins(list)
+		if type(list) ~= "table" then return 0 end
+		local n = 0
+		for _, e in ipairs(list) do
+			if type(e) == "table" and type(e.name) == "string" and type(e.code) == "string" then
+				local dup = false
+				for _, pl in ipairs(plugins) do
+					if pl.name == e.name and pl.code == e.code then dup = true break end
+				end
+				if not dup then
+					plugins[#plugins + 1] = {name = e.name, code = e.code, on = false, data = type(e.data) == "table" and e.data or {}}
+					n += 1
+				end
+			end
+		end
+		if n > 0 then
+			H.savePlugins()
+			rebuild()
+		end
+		return n
+	end
+
+	-- arayüz: ad kutusu, kod kutusu, ekle düğmesi, talimat düğmesi, liste
+	local function mkBox(order, h, placeholder, multi)
+		local t = Instance.new("TextBox")
+		t.LayoutOrder = order
+		t.Size = UDim2.new(1, 0, 0, h)
+		t.ClearTextOnFocus = false
+		t.PlaceholderText = placeholder
+		t.PlaceholderColor3 = Color3.fromRGB(140, 140, 160)
+		t.TextColor3 = Color3.new(1, 1, 1)
+		t.Font = multi and Enum.Font.Code or Enum.Font.Gotham
+		t.TextSize = 12
+		t.Text = ""
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		t.TextYAlignment = multi and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center
+		t.MultiLine = multi
+		t.TextWrapped = false
+		t.ClipsDescendants = true
+		t.Parent = PLG
+		corner(t, 8)
+		paint(function() t.BackgroundColor3 = COL.off end)
+		return t
+	end
+
+	nameBox = mkBox(1, 34, "Eklenti adı (boşsa otomatik)", false)
+	codeBox = mkBox(2, 130, "Yapay zekadan aldığın kodu buraya yapıştır", true)
+
+	addBtn = btn(PLG, ADD_TEXT, function()
+		local code = codeBox.Text
+		if not code:find("%S") then toastHook("Önce kodu yapıştır") return end
+		local name = trim(nameBox.Text)
+		if name == "" then name = "Eklenti " .. (#plugins + 1) end
+		if typeof(loadstring) ~= "function" then
+			toastHook("Bu ortamda loadstring yok (executor gerekli)")
+			return
+		end
+		local fn, err = loadstring(code, "=" .. name)
+		if not fn then
+			pushLog(("Eklenti derlenemedi [%s]: %s"):format(name, tostring(err)))
+			toastHook("Kodda sözdizimi hatası var (Log'a bak)")
+			return
+		end
+		local pl
+		if editing then
+			pl = editing
+			stopPlugin(pl)
+			pl.name, pl.code = name, code
+			editing = nil
+		else
+			pl = {name = name, code = code, on = true, data = {}}
+			plugins[#plugins + 1] = pl
+		end
+		pl.on = true
+		runPlugin(pl)
+		H.savePlugins()
+		nameBox.Text, codeBox.Text = "", ""
+		addBtn.Text = ADD_TEXT
+		rebuild()
+		toastHook("Eklendi ve kaydedildi: " .. name)
+	end, "Eklenti ekle kod yapistir")
+	addBtn.LayoutOrder = 3
+	addBtn.Size = UDim2.new(1, 0, 0, 38)
+
+	local aiBtn = btn(PLG, "Yapay Zeka Talimatını Kopyala", function()
+		if typeof(setclipboard) == "function" then
+			pcall(setclipboard, H.AI_PROMPT)
+			toastHook("Talimat kopyalandı: yapay zekaya yapıştır")
+		else
+			codeBox.Text = H.AI_PROMPT
+			toastHook("Talimat kutuya yazıldı: kopyala, sonra kutuyu temizle")
+		end
+	end, "Yapay zeka talimat prompt")
+	aiBtn.LayoutOrder = 4
+	aiBtn.Size = UDim2.new(1, 0, 0, 34)
+	cnt[PLG] = 100 -- liste satırları bu elemanların altına gelir
+
+	rebuild = function()
+		for _, r in ipairs(rows) do r:Destroy() end
+		rows = {}
+		for _, pl in ipairs(plugins) do
+			local row = newRow(PLG)
+			rows[#rows + 1] = row
+			rowLabel(row, 0.4).Text = pl.name .. " · " .. (not pl.on and "kapalı" or (pl.rt and "çalışıyor" or "hata"))
+			rowBtn(row, pl.on and "Kapat" or "Aç", 0.4, 0.2, function()
+				if pl.on then
+					pl.on = false
+					stopPlugin(pl)
+				else
+					pl.on = true
+					if not runPlugin(pl) then pl.on = false end
+				end
+				H.savePlugins()
+				rebuild()
+			end)
+			rowBtn(row, "Düzenle", 0.6, 0.2, function()
+				editing = pl
+				nameBox.Text = pl.name
+				codeBox.Text = pl.code
+				addBtn.Text = "Kaydet (güncelle)"
+				toastHook("Kodu değiştirip Kaydet'e bas")
+			end)
+			rowBtn(row, "Sil", 0.8, 0.2, function()
+				stopPlugin(pl)
+				for i, p in ipairs(plugins) do
+					if p == pl then table.remove(plugins, i) break end
+				end
+				if editing == pl then
+					editing = nil
+					nameBox.Text, codeBox.Text = "", ""
+					addBtn.Text = ADD_TEXT
+				end
+				H.savePlugins()
+				rebuild()
+			end)
+		end
+		if #plugins == 0 then
+			local row = newRow(PLG)
+			rows[1] = row
+			rowLabel(row, 1).Text = "Eklenti yok. Kodu yapıştırıp Ekle'ye bas."
+		end
+	end
+
+	-- kayıtlı eklentileri oku
+	local store = H.read(H.PLUG_FILE, "AM_Plugins")
+	if store and type(store.plugins) == "table" then
+		for _, e in ipairs(store.plugins) do
+			if type(e) == "table" and type(e.name) == "string" and type(e.code) == "string" then
+				plugins[#plugins + 1] = {
+					name = e.name, code = e.code, on = e.on ~= false,
+					data = type(e.data) == "table" and e.data or {},
+				}
+			end
+		end
+	end
+
+	function H.startPlugins()
+		for _, pl in ipairs(plugins) do
+			if pl.on then runPlugin(pl) end
+		end
+		rebuild()
+	end
+end
 
 ------------------------------------------------------------
 -- HIZLI BAR (menü kapalıyken de ekranda; sürüklenebilir)
@@ -3505,7 +4290,7 @@ end, "Ayarlari kaydet")
 local qbar = Instance.new("Frame")
 qbar.AnchorPoint = Vector2.new(1, 0.5)
 qbar.Position = UDim2.new(1, -10, 0.5, 0)
-qbar.Size = UDim2.new(0, 76, 0, 154)
+qbar.Size = UDim2.new(0, 76, 0, 192)
 qbar.Active = true
 qbar.Parent = gui
 corner(qbar, 10)
@@ -3547,9 +4332,10 @@ local function qBtn(order, text, cb)
 	return b
 end
 local qVoid = qBtn(1, "Void", function() voidGo(true, "Hızlı bar: void") end)
-local qHold = qBtn(2, "Void Kal", function() T.voidhold(not S.voidhold) end)
-local qBack = qBtn(3, "Geri", function() voidBack() end)
-paint(function() qVoid.BackgroundColor3 = COL.tabOn qBack.BackgroundColor3 = COL.off end)
+H.qV2 = qBtn(2, "Void v2", function() H.voidV2() end)
+local qHold = qBtn(3, "Void Kal", function() T.voidhold(not S.voidhold) end)
+local qBack = qBtn(4, "Geri", function() voidBack() end)
+paint(function() qVoid.BackgroundColor3 = COL.tabOn H.qV2.BackgroundColor3 = COL.tabOn qBack.BackgroundColor3 = COL.off end)
 -- Counterattack butonu (sürüklenebilir; X ile kaldırılır, Void sekmesinden geri açılır)
 local cframe = Instance.new("Frame")
 cframe.AnchorPoint = Vector2.new(1, 0.5)
@@ -3590,51 +4376,6 @@ end
 paint(repaintQuick)
 
 ------------------------------------------------------------
--- VOID V2
-------------------------------------------------------------
-;(function()
-	local busy = false
-
-	local function voidV2()
-		local r = root()
-		if busy or inVoid or not r then return end
-		busy = true
-
-		local oldHeight = workspace.FallenPartsDestroyHeight
-		local ok = pcall(function() workspace.FallenPartsDestroyHeight = -1000 end)
-		-- sınır değiştirilemezse ölmemek için sınırın üstünde kal
-		local y = ok and -500 or (oldHeight + 60)
-
-		voidOrigin = r.CFrame
-		if not groundBelow(voidOrigin) and lastSafe then voidOrigin = lastSafe end
-		inVoid = true -- anti-TP / anti-void geri çekmesin
-		voidTok += 1
-		local my = voidTok
-		tpGrace = 1
-		r.AssemblyLinearVelocity = Vector3.zero
-		r.AssemblyAngularVelocity = Vector3.zero
-		r.CFrame = CFrame.new(0, y, 0) * r.CFrame.Rotation
-
-		task.delay(0.7, function()
-			if inVoid and voidTok == my then voidBack() end
-			task.delay(0.2, function()
-				if ok then pcall(function() workspace.FallenPartsDestroyHeight = oldHeight end) end
-				busy = false
-			end)
-		end)
-	end
-
-	-- hızlı bar: Void'in hemen altı
-	qbar.Size = UDim2.new(0, 76, 0, 192)
-	qHold.LayoutOrder, qBack.LayoutOrder = 3, 4
-	local qV2 = qBtn(2, "Void v2", voidV2)
-	paint(function() qV2.BackgroundColor3 = COL.tabOn end)
-
-	-- Void sekmesi: "Void'e Kaç" yanında
-	btn(PV, "Void v2", voidV2).LayoutOrder = 2
-end)()
-
-------------------------------------------------------------
 -- KARAKTER OLAYLARI
 ------------------------------------------------------------
 local function onChar(c)
@@ -3657,6 +4398,48 @@ bind(UIS.JumpRequest, function()
 	if S.infjump then
 		local h = hum()
 		if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+	end
+end)
+
+-- Klavye: RightShift = menü aç/kapat, atanan tuşlar = anahtarlar, eklenti tuşları
+bind(UIS.InputBegan, function(i, gp)
+	if i.UserInputType ~= Enum.UserInputType.Keyboard then return end
+	if UIS:GetFocusedTextBox() then return end
+	local kn = i.KeyCode.Name
+	local B = H.BIND
+	if B.pending then
+		local f = B.pending
+		B.pending, B.mode = nil, false
+		if kn == "Escape" then
+			for k, v in pairs(KEYS) do if v == f then KEYS[k] = nil end end
+			toastHook("Tuş kaldırıldı")
+		elseif H.RESERVED[kn] then
+			toastHook("Bu tuş atanamaz: " .. kn)
+		else
+			for k, v in pairs(KEYS) do if v == f then KEYS[k] = nil end end
+			KEYS[kn] = f
+			toastHook(kn .. " tuşu atandı")
+		end
+		for k in pairs(H.keyOf) do H.keyOf[k] = nil end
+		for k2, f2 in pairs(KEYS) do H.keyOf[f2] = k2 end
+		for _, fn in pairs(H.relabel) do fn() end
+		if H.refreshUI then H.refreshUI() end
+		dirty = true
+		return
+	end
+	if kn == "RightShift" then
+		H.toggleMenu()
+		return
+	end
+	if gp then return end
+	local f = KEYS[kn]
+	if f and T[f] then T[f](not S[f]) end
+	local list = H.pkeys[kn]
+	if list then
+		for _, e in ipairs(list) do
+			local ok, err = pcall(e.fn)
+			if not ok then pushLog(("Eklenti tuş hatası [%s]: %s"):format(e.pl.name, tostring(err))) end
+		end
 	end
 end)
 
@@ -3715,6 +4498,8 @@ bind(RS.Stepped, function()
 	end
 end)
 
+local fpsN, fpsT = 0, 0
+do
 ------------------------------------------------------------
 -- HEARTBEAT MODÜLLERİ (her biri ayrı pcall: biri çökerse diğerleri sürer)
 ------------------------------------------------------------
@@ -3989,7 +4774,6 @@ addMod("safe", function(x)
 	end
 end)
 
-local fpsN, fpsT = 0, 0
 bind(RS.Heartbeat, function(dt)
 	fpsN += 1
 	fpsT += dt
@@ -4020,6 +4804,7 @@ bind(RS.Heartbeat, function(dt)
 	end
 	prevCF = r.CFrame
 end)
+end -- modül bölgesi sonu
 
 ------------------------------------------------------------
 -- YAVAŞ DÖNGÜ (0.5 sn): diğer oyuncular + efektler + arayüz sayaçları
@@ -4104,7 +4889,8 @@ task.spawn(function()
 			local spd = myr and math.floor(myr.AssemblyLinearVelocity.Magnitude) or 0
 			stats.Text = ("FPS %d · Ping %dms\nHız %d · Engellenen: %d"):format(fps, ping, spd, blocked)
 
-			if dirty then dirty = false save() end
+			H.track()
+				if dirty then dirty = false save() end
 		end)
 		if not ok then warn("[AdminMenu] yavaş döngü hatası: " .. tostring(err)) end
 		task.wait(0.5)
@@ -4118,6 +4904,7 @@ local function cleanup()
 	if not alive then return end
 	alive = false
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	if H.stopAll then pcall(H.stopAll) end
 	flyOff()
 	voidCleanup()
 	restoreCol() restoreNoclip() restoreCars() restoreDev()
@@ -4146,6 +4933,9 @@ for k, fn in pairs(T) do pcall(fn, S[k]) end
 rebuildPlayers()
 rebuildPos()
 showTab("Hareket")
+filter()
+for k in pairs(curSec) do curSec[k] = nil end -- eklenti düğmeleri son bölüme karışmasın
+if H.startPlugins then H.startPlugins() end
 filter()
 dirty = false
 end)()

@@ -1,0 +1,56 @@
+Roblox Luau için, "Admin Menü" adlı menüye yapıştırılacak bir EKLENTİ kodu yaz. Kod executor / LocalScript ortamında (client-side) çalışır. Şu kurallara uy:
+
+KURALLAR
+1. Kodun ilk satırı tam olarak şu olmalı: local AM = ...
+2. Tek parça kod yaz, return gerekmez. Açıklamayı kod bloğunun dışına yaz.
+3. Menüye özellik eklemek için SADECE aşağıdaki AM fonksiyonlarını kullan. Kendi ScreenGui'ni yapma.
+4. Sonsuz döngü için while true veya task.spawn kullanma. AM.loop(function(dt) ... end) kullan.
+5. Olay bağlamak için AM.on(signal, fn) kullan. Eklenti kapanınca bağlantılar otomatik temizlenir.
+6. Eklenti kapanınca değiştirdiğin şeyleri geri almak için AM.cleanup(function() ... end) kullan.
+7. Buton ve yazılar Türkçe olsun. Mobil ve PC'de çalışsın.
+8. Karakter yoksa AM.root() ve AM.hum() nil döner, mutlaka kontrol et.
+
+AM FONKSİYONLARI
+AM.page(ad)                              sayfa (sekme) oluşturur. Yeni ad = yeni sekme. Hazır sekmeler: "Hareket", "Koruma", "Void", "Gelişmiş", "Araçlar", "Ayar"
+AM.button(sayfa, yazı, fn)               buton ekler. Basınca fn(buton) çalışır.
+AM.toggle(sayfa, yazı, fn, varsayılan)   aç/kapat anahtarı. fn(açıkMı) çağrılır. (buton, ayarla) döner; ayarla(true/false) ile koddan değiştirilir.
+AM.stepper(sayfa, yazı, başlangıç, min, maks, adım, fn)   her basışta değer artar, sona gelince başa döner. fn(değer) çağrılır.
+AM.loop(fn)                              her karede fn(dt) çalışır (Heartbeat).
+AM.on(signal, fn)                        olay bağlar. Örn: AM.on(workspace.ChildAdded, function(c) end)
+AM.keybind("F", fn)                      PC klavye tuşu (Enum.KeyCode adı).
+AM.cleanup(fn)                           eklenti kapatılırken çalışır.
+AM.toast(yazı)                           ekranda kısa bildirim.
+AM.log(yazı)                             Log sekmesine satır ekler.
+AM.root()  AM.hum()  AM.player           HumanoidRootPart, Humanoid (nil olabilir), LocalPlayer
+AM.flag("fly")  AM.setFlag("fly", true)  menünün kendi anahtarlarını okur / değiştirir (fly, noclip, speed, infjump, antifling, antivoid, antibang ...)
+AM.CFG                                   menü sayıları (flySpeed, walkSpeed ...). Sadece oku.
+AM.save(anahtar, değer)  AM.load(anahtar, varsayılan)   eklentiye özel kalıcı kayıt (sayı, yazı, boolean, tablo).
+
+ÖRNEK
+local AM = ...
+local sayfa = AM.page("Örnek")
+
+local eskiZiplama
+AM.toggle(sayfa, "Yüksek Zıplama", function(acik)
+	local h = AM.hum()
+	if not h then return end
+	h.UseJumpPower = true
+	if acik then
+		eskiZiplama = h.JumpPower
+		h.JumpPower = 120
+	elseif eskiZiplama then
+		h.JumpPower = eskiZiplama
+	end
+end)
+
+AM.stepper(sayfa, "Hız", 16, 16, 100, 12, function(deger)
+	local h = AM.hum()
+	if h then h.WalkSpeed = deger end
+end)
+
+AM.button(sayfa, "Konumu Göster", function()
+	local r = AM.root()
+	if r then AM.toast(tostring(r.Position)) end
+end)
+
+ŞİMDİ ŞU ÖZELLİĞİ YAZ:
