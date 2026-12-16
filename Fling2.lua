@@ -1,5 +1,5 @@
 --[[
-	Admin Menü v3.0  |  by rip
+	Admin Menü v3.1  |  by rip
 	LocalScript -> StarterPlayer > StarterPlayerScripts  (veya executor)
 	Mobil + PC. PC: RightShift menüyü açar/kapatır. "+" sekmesi: yapıştırılan kodu eklenti olarak ekler.
 	Bölümler: AYAR > DURUM > FLY > ÖNBELLEK > TEMA/UI > SAYFALAR > VOID > MODÜLLER > DÖNGÜLER
@@ -40,6 +40,7 @@ local CFG = {
 	giantY    = 12,
 	carRadius = 45,
 	carSpeed  = 90,
+	carSpin   = 80,   -- bu dönme hızını aşan serbest nesne etkisiz bırakılır
 	nearDist  = 60,   -- Stepped içinde sadece bu mesafedeki oyuncular işlenir
 	fallSpeed = 100,  -- bu düşme hızından sonra inişte hız kırılır
 	bangDist  = 5,    -- bu mesafedeki kişi "yakın takip" sayılır
@@ -53,13 +54,13 @@ local CFG = {
 }
 
 local FLAGS = {
-	"fly", "noclip", "speed", "infjump", "zoom", "voidhold", "quickbar", "toast", "counterbtn",
-	"antifling", "anticar", "antivoid", "antiragdoll", "antisit", "antitp",
+	"fly", "noclip", "speed", "infjump", "zoom", "voidhold", "quickbar", "toast", "counterbtn", "v2btn", "hud",
+	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 }
 local ANTI = {
-	"antifling", "anticar", "antivoid", "antiragdoll", "antisit", "antitp",
+	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 }
@@ -68,6 +69,7 @@ local NOSAVE = {fly = true, voidhold = true} -- kaydedilmeyen anahtarlar
 local S = {}
 for _, k in ipairs(FLAGS) do S[k] = false end
 S.quickbar, S.toast, S.counterbtn = true, true, true
+S.v2btn, S.hud = true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -793,7 +795,7 @@ end
 local info = Instance.new("Frame")
 info.AnchorPoint = Vector2.new(0.5, 1)
 info.Position = UDim2.new(0.5, 0, 1, -10)
-info.Size = UDim2.new(0, 320, 0, 110)
+info.Size = UDim2.new(0, 340, 0, 200)
 info.Visible = false
 info.ZIndex = 20
 info.Parent = gui
@@ -1007,7 +1009,8 @@ stepBtn(P1, "Yürüme Hızı", "walkSpeed", 30, 150, 20)
 
 -- KORUMA
 tog(P2, "Anti-Fling", "antifling", function(on) if not on and not S.antidev then restoreCol() end end)
-tog(P2, "Anti-CarFling", "anticar", function(on) if not on then restoreCars() end end)
+tog(P2, "Anti-CarFling (nesne/dönme dahil)", "anticar", function(on) if not on then restoreCars() end end)
+tog(P2, "Anti-Seat Fling", "antiseat", function(on) if not on then restoreCars() end end)
 tog(P2, "Anti-Void", "antivoid")
 tog(P2, "Anti-Ragdoll/Trip", "antiragdoll", function() local h = hum() if h then applyStates(h) end end)
 tog(P2, "Anti-Sit (zorla oturma)", "antisit")
@@ -1032,6 +1035,7 @@ tog(PV, "Void'de Kal (sürekli)", "voidhold", function(on)
 end)
 btn(PV, "Void'den Geri Dön", function() voidBack() end)
 tog(PV, "Hızlı Bar (ekranda)", "quickbar", function(on) end)
+tog(PV, "Void v2 Butonu (ekranda)", "v2btn")
 section(PV, "Counterattack")
 btn(PV, "Counterattack (şimdi)", function() counterStart() end)
 tog(PV, "Counterattack Butonu", "counterbtn")
@@ -1339,6 +1343,7 @@ do
 		dirty = true
 	end, "Pencere konum sifirla ortala")
 	tog(P5, "Bildirim (toast)", "toast")
+	tog(P5, "Ekran Bilgisi (HUD)", "hud")
 
 	section(P5, "Tuşlar")
 	bindBtn = btn(P5, bindText(), function()
@@ -1454,6 +1459,7 @@ AM.cleanup(fn)                           eklenti kapatılırken çalışır.
 AM.toast(yazı)                           ekranda kısa bildirim.
 AM.log(yazı)                             Log sekmesine satır ekler.
 AM.root()  AM.hum()  AM.player           HumanoidRootPart, Humanoid (nil olabilir), LocalPlayer
+AM.teleport(cf)                          karakteri güvenle ışınlar (Anti-TP engellemez). root.CFrame = ... yerine bunu kullan.
 AM.flag("fly")  AM.setFlag("fly", true)  menünün kendi anahtarlarını okur / değiştirir (fly, noclip, speed, infjump, antifling, antivoid, antibang ...)
 AM.CFG                                   menü sayıları (flySpeed, walkSpeed ...). Sadece oku.
 AM.save(anahtar, değer)  AM.load(anahtar, varsayılan)   eklentiye özel kalıcı kayıt (sayı, yazı, boolean, tablo).
@@ -1493,6 +1499,7 @@ do
 	local plugins, rows, editing = {}, {}, nil
 	local nameBox, codeBox, addBtn
 	local rebuild
+	local lib, libRows, rebuildLib = {}, {}, nil -- kendi kütüphanem
 	local ADD_TEXT = "＋ Ekle ve Çalıştır"
 
 	local function trim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -1502,7 +1509,7 @@ do
 		for _, pl in ipairs(plugins) do
 			list[#list + 1] = {name = pl.name, code = pl.code, on = pl.on, data = pl.data}
 		end
-		return H.write(H.PLUG_FILE, "AM_Plugins", {plugins = list})
+		return H.write(H.PLUG_FILE, "AM_Plugins", {plugins = list, lib = lib})
 	end
 
 	local function dropItem(b)
@@ -1657,6 +1664,15 @@ do
 			rt.keys[#rt.keys + 1] = {keyName, entry}
 		end
 
+		function api.teleport(cf)
+			local r = root()
+			if not r or typeof(cf) ~= "CFrame" then return false end
+			tpGrace = 0.6 -- Anti-TP geri çekmesin
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = cf
+			return true
+		end
+
 		function api.cleanup(fn) rt.cleanups[#rt.cleanups + 1] = fn end
 		function api.toast(msg) toastHook(tostring(msg)) end
 		function api.log(msg) pushLog("[" .. pl.name .. "] " .. tostring(msg)) end
@@ -1745,7 +1761,239 @@ do
 		return n
 	end
 
-	-- arayüz: ad kutusu, kod kutusu, ekle düğmesi, talimat düğmesi, liste
+	-- ---- izin taraması: kod çalışmadan önce neye eriştiğini listeler (metin taraması) ----
+	local RISK = {
+		{"loadstring", "Başka kod çalıştırır (loadstring)"},
+		{"HttpGet", "İnternetten veri çeker"},
+		{"HttpPost", "İnternete veri gönderir"},
+		{"HttpService", "HttpService kullanır (internet)"},
+		{"http_request", "İnternete istek atar"},
+		{"syn%.request", "İnternete istek atar"},
+		{"[^%w_]request%s*%(", "İnternete istek atar"},
+		{"writefile", "Dosya yazar"},
+		{"appendfile", "Dosya yazar"},
+		{"delfile", "Dosya siler"},
+		{"readfile", "Dosya okur"},
+		{"listfiles", "Dosya listeler"},
+		{"makefolder", "Klasör oluşturur"},
+		{"getgenv", "Ortam değişkenlerine erişir"},
+		{"getrenv", "Ortam değişkenlerine erişir"},
+		{"hookfunction", "Fonksiyonları değiştirir (hook)"},
+		{"hookmetamethod", "Fonksiyonları değiştirir (hook)"},
+		{"getrawmetatable", "Metatable değiştirir"},
+		{"setrawmetatable", "Metatable değiştirir"},
+		{"debug%.", "debug kütüphanesi kullanır"},
+		{"CoreGui", "CoreGui'ye erişir"},
+		{"gethui", "Gizli arayüze erişir"},
+		{"MarketplaceService", "Satın alma/marketplace erişimi"},
+		{"PromptPurchase", "Satın alma penceresi açar"},
+		{"Kick%s*%(", "Oyundan atar"},
+		{"TeleportService", "Başka sunucuya/oyuna ışınlar"},
+		{"string%.char", "Gizlenmiş kod olabilir (string.char)"},
+		{"\\%d%d%d\\%d%d%d\\%d%d%d", "Gizlenmiş kod olabilir (kodlanmış metin)"},
+	}
+	local INFO = {
+		{"FireServer", "Oyun sunucusuna istek gönderir (RemoteEvent)"},
+		{"InvokeServer", "Oyun sunucusuna istek gönderir (RemoteFunction)"},
+		{"setclipboard", "Panoya yazar"},
+		{"toclipboard", "Panoya yazar"},
+		{"GetPlayers", "Diğer oyuncuları okur"},
+		{"PlayerAdded", "Oyuncu girişlerini izler"},
+		{"SendAsync", "Sohbete mesaj yazar"},
+		{"SayMessageRequest", "Sohbete mesaj yazar"},
+		{"%.CFrame%s*=", "Konum değiştirir (ışınlanma)"},
+		{"PivotTo", "Konum değiştirir (ışınlanma)"},
+		{"AssemblyLinearVelocity%s*=", "Hız uygular"},
+		{"%.Velocity%s*=", "Hız uygular"},
+		{"ApplyImpulse", "İtme uygular"},
+		{"WalkSpeed%s*=", "Yürüme hızını değiştirir"},
+		{"JumpPower%s*=", "Zıplamayı değiştirir"},
+		{"JumpHeight%s*=", "Zıplamayı değiştirir"},
+		{"Health%s*=", "Canı değiştirir"},
+		{":Destroy%s*%(", "Nesne siler"},
+		{"firetouchinterest", "Dokunma olayı tetikler"},
+		{"fireclickdetector", "Tıklama olayı tetikler"},
+		{"fireproximityprompt", "Etkileşim tetikler"},
+	}
+	local AMDESC = {
+		page = "Menüye sayfa/düğme ekler", button = "Menüye sayfa/düğme ekler",
+		toggle = "Menüye sayfa/düğme ekler", stepper = "Menüye sayfa/düğme ekler",
+		loop = "Her karede çalışan döngü kurar", on = "Oyun olaylarını dinler", keybind = "Klavye tuşunu dinler",
+		root = "Karakterine erişir", hum = "Karakterine erişir", player = "Karakterine erişir",
+		teleport = "Karakterini ışınlar", flag = "Menü korumalarını okur", setFlag = "Menü korumalarını değiştirir",
+		save = "Kalıcı kayıt kullanır", load = "Kalıcı kayıt kullanır",
+		toast = "Bildirim/log yazar", log = "Bildirim/log yazar",
+	}
+
+	-- döner: izin metni, riskli çağrı sayısı
+	function H.permText(name, code)
+		local risky, info, seen = {}, {}, {}
+		local function add(list, text)
+			if not seen[text] then
+				seen[text] = true
+				list[#list + 1] = text
+			end
+		end
+		for _, e in ipairs(RISK) do
+			if code:find(e[1]) then add(risky, e[2]) end
+		end
+		for w in code:gmatch("[%w%+/=]+") do
+			if #w >= 150 then
+				add(risky, "Gizlenmiş kod olabilir (uzun kodlanmış metin)")
+				break
+			end
+		end
+		for _, e in ipairs(INFO) do
+			if code:find(e[1]) then add(info, e[2]) end
+		end
+		for k in code:gmatch("AM%.(%a+)") do
+			if AMDESC[k] then add(info, AMDESC[k]) end
+		end
+		local lines = {}
+		for _, t in ipairs(risky) do lines[#lines + 1] = "[!] " .. t end
+		for _, t in ipairs(info) do lines[#lines + 1] = "[i] " .. t end
+		if #lines == 0 then lines[1] = "Özel bir izin bulunamadı." end
+		local head = (#risky > 0) and ("DİKKAT · " .. name .. ": riskli çağrılar var") or (name .. " · izinler:")
+		local out = {head}
+		for i = 1, math.min(#lines, 8) do out[#out + 1] = lines[i] end
+		if #lines > 8 then out[#out + 1] = ("... +%d daha"):format(#lines - 8) end
+		out[#out + 1] = "(Metin taraması: gizlenmiş kod görünmeyebilir)"
+		return table.concat(out, "\n"), #risky
+	end
+
+	-- ---- hazır eklentiler (kütüphane) ----
+	H.LIB = {
+		{
+			name = "Anti-Spin (dönmeyi durdur)",
+			desc = "Karakterin dönme hızı eşiği aşarsa durdurur. Spin ile uçurulmaya karşı. 'Spin' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Spin")
+local limit, son = 40, 0
+local acik = true
+AM.toggle(sayfa, "Anti-Spin", function(v) acik = v end, true)
+AM.stepper(sayfa, "Eşik", limit, 20, 100, 20, function(v) limit = v end)
+AM.loop(function()
+	if not acik then return end
+	local r = AM.root()
+	if r and r.AssemblyAngularVelocity.Magnitude > limit then
+		r.AssemblyAngularVelocity = Vector3.zero
+		if os.clock() - son > 1 then
+			son = os.clock()
+			AM.log("Dönme durduruldu")
+		end
+	end
+end)
+]==],
+		},
+		{
+			name = "Yüksek Zıplama",
+			desc = "Zıplama gücünü artırır. Kapatınca eski değere döner. 'Zıplama' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Zıplama")
+local eski
+AM.toggle(sayfa, "Yüksek Zıplama", function(acik)
+	local h = AM.hum()
+	if not h then return end
+	h.UseJumpPower = true
+	if acik then
+		eski = h.JumpPower
+		h.JumpPower = 120
+	elseif eski then
+		h.JumpPower = eski
+	end
+end)
+]==],
+		},
+		{
+			name = "Konum Kaydet / Git",
+			desc = "Konumunu kaydeder, tek tuşla geri ışınlar. Kayıt kalıcıdır. 'Konum+' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Konum+")
+local kayit = AM.load("konum")
+AM.button(sayfa, "Konumu Kaydet", function()
+	local r = AM.root()
+	if not r then return end
+	local p = r.Position
+	kayit = {x = p.X, y = p.Y, z = p.Z}
+	AM.save("konum", kayit)
+	AM.toast("Konum kaydedildi")
+end)
+AM.button(sayfa, "Kayıtlı Konuma Git", function()
+	if not kayit then
+		AM.toast("Önce konum kaydet")
+		return
+	end
+	AM.teleport(CFrame.new(kayit.x, kayit.y + 3, kayit.z))
+end)
+]==],
+		},
+		{
+			name = "Tıkla-Işınlan (T tuşu, PC)",
+			desc = "PC: T tuşuna basınca fare imlecinin gösterdiği yere ışınlanır.",
+			code = [==[
+local AM = ...
+AM.keybind("T", function()
+	local mouse = AM.player:GetMouse()
+	if mouse and mouse.Hit then
+		AM.teleport(CFrame.new(mouse.Hit.Position + Vector3.new(0, 3, 0)))
+	end
+end)
+AM.toast("T tuşu: tıkla-ışınlan açık")
+]==],
+		},
+		{
+			name = "Fullbright (aydınlık)",
+			desc = "Karanlığı ve sisi kaldırır. Kapatınca eski ışık ayarları geri gelir. 'Görüş' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local Lighting = game:GetService("Lighting")
+local eski = {
+	Brightness = Lighting.Brightness,
+	ClockTime = Lighting.ClockTime,
+	FogEnd = Lighting.FogEnd,
+	GlobalShadows = Lighting.GlobalShadows,
+	Ambient = Lighting.Ambient,
+}
+local sayfa = AM.page("Görüş")
+AM.toggle(sayfa, "Fullbright", function(acik)
+	if acik then
+		Lighting.Brightness = 2
+		Lighting.ClockTime = 14
+		Lighting.FogEnd = 1e6
+		Lighting.GlobalShadows = false
+		Lighting.Ambient = Color3.fromRGB(180, 180, 180)
+	else
+		for k, v in pairs(eski) do Lighting[k] = v end
+	end
+end)
+]==],
+		},
+		{
+			name = "Savunma Modu (makro)",
+			desc = "Tek anahtarla Anti-Fling, Void, Bang, Seat, Car ve Ragdoll korumalarını açar. Kapatınca eski hallerine döner. 'Makro' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Makro")
+local liste = {"antifling", "antivoid", "antibang", "antiseat", "anticar", "antiragdoll"}
+local eski = {}
+AM.toggle(sayfa, "Savunma Modu", function(acik)
+	if acik then
+		for _, k in ipairs(liste) do
+			eski[k] = AM.flag(k)
+			AM.setFlag(k, true)
+		end
+	else
+		for _, k in ipairs(liste) do AM.setFlag(k, eski[k] == true) end
+	end
+end)
+]==],
+		},
+	}
+
+	-- ---- arayüz ----
 	local function mkBox(order, h, placeholder, multi)
 		local t = Instance.new("TextBox")
 		t.LayoutOrder = order
@@ -1769,12 +2017,43 @@ do
 	end
 
 	nameBox = mkBox(1, 34, "Eklenti adı (boşsa otomatik)", false)
-	codeBox = mkBox(2, 130, "Yapay zekadan aldığın kodu buraya yapıştır", true)
+	codeBox = mkBox(2, 130, "Yapay zekadan aldığın kodu ya da paylaşım metnini (AMPLUG1:...) buraya yapıştır", true)
+
+	-- paylaşım metni: "AMPLUG1:" + JSON {name, code}
+	local function shareText(pl)
+		local ok, json = pcall(HttpService.JSONEncode, HttpService, {name = pl.name, code = pl.code})
+		return ok and ("AMPLUG1:" .. json) or nil
+	end
+	-- döner: paylaşım metni mi, ad, kod (geçersizse ad/kod nil)
+	local function unwrap(text)
+		local t = trim(text)
+		if t:sub(1, 8) ~= "AMPLUG1:" then return false end
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, t:sub(9))
+		if ok and type(data) == "table" and type(data.name) == "string" and type(data.code) == "string" then
+			return true, data.name, data.code
+		end
+		return true, nil, nil
+	end
+
+	local function install(name, code, run)
+		local pl = {name = name, code = code, on = run, data = {}}
+		plugins[#plugins + 1] = pl
+		if run then runPlugin(pl) end
+		H.savePlugins()
+		rebuild()
+		return pl
+	end
 
 	addBtn = btn(PLG, ADD_TEXT, function()
 		local code = codeBox.Text
 		if not code:find("%S") then toastHook("Önce kodu yapıştır") return end
 		local name = trim(nameBox.Text)
+		local shared, sname, scode = unwrap(code)
+		if shared then
+			if not scode then toastHook("Paylaşım metni geçersiz") return end
+			code = scode
+			if name == "" then name = sname end
+		end
 		if name == "" then name = "Eklenti " .. (#plugins + 1) end
 		if typeof(loadstring) ~= "function" then
 			toastHook("Bu ortamda loadstring yok (executor gerekli)")
@@ -1786,26 +2065,46 @@ do
 			toastHook("Kodda sözdizimi hatası var (Log'a bak)")
 			return
 		end
-		local pl
+		-- riskli çağrı varsa ya da başkasından gelen paylaşım metniyse OTOMATİK ÇALIŞTIRMA
+		local perms, riskCount = H.permText(name, code)
+		local run = riskCount == 0 and not shared
 		if editing then
-			pl = editing
-			stopPlugin(pl)
-			pl.name, pl.code = name, code
+			local pl = editing
 			editing = nil
+			stopPlugin(pl)
+			pl.name, pl.code, pl.on = name, code, run
+			if run then runPlugin(pl) end
+			H.savePlugins()
+			rebuild()
 		else
-			pl = {name = name, code = code, on = true, data = {}}
-			plugins[#plugins + 1] = pl
+			install(name, code, run)
 		end
-		pl.on = true
-		runPlugin(pl)
-		H.savePlugins()
 		nameBox.Text, codeBox.Text = "", ""
 		addBtn.Text = ADD_TEXT
-		rebuild()
-		toastHook("Eklendi ve kaydedildi: " .. name)
+		if run then
+			toastHook("Eklendi ve kaydedildi: " .. name)
+		else
+			showInfo(perms .. "\nÇalıştırılmadı: incele, sonra listeden Aç'a bas.")
+			toastHook("Eklendi (kapalı): izinleri incele")
+		end
 	end, "Eklenti ekle kod yapistir")
 	addBtn.LayoutOrder = 3
 	addBtn.Size = UDim2.new(1, 0, 0, 38)
+
+	local permBtn = btn(PLG, "İzinleri Göster (kutudaki kod)", function()
+		local code = codeBox.Text
+		if not code:find("%S") then toastHook("Kutu boş") return end
+		local name = trim(nameBox.Text)
+		if name == "" then name = "Kutudaki kod" end
+		local shared, sname, scode = unwrap(code)
+		if shared then
+			if not scode then toastHook("Paylaşım metni geçersiz") return end
+			code, name = scode, sname
+		end
+		showInfo((H.permText(name, code)))
+	end, "Izinler goster tara")
+	permBtn.LayoutOrder = 4
+	permBtn.Size = UDim2.new(1, 0, 0, 34)
 
 	local aiBtn = btn(PLG, "Yapay Zeka Talimatını Kopyala", function()
 		if typeof(setclipboard) == "function" then
@@ -1816,18 +2115,109 @@ do
 			toastHook("Talimat kutuya yazıldı: kopyala, sonra kutuyu temizle")
 		end
 	end, "Yapay zeka talimat prompt")
-	aiBtn.LayoutOrder = 4
+	aiBtn.LayoutOrder = 5
 	aiBtn.Size = UDim2.new(1, 0, 0, 34)
-	cnt[PLG] = 100 -- liste satırları bu elemanların altına gelir
+
+	local saveLibBtn = btn(PLG, "Kütüphaneye Kaydet (kutudaki kod)", function()
+		local code = codeBox.Text
+		if not code:find("%S") then toastHook("Önce kodu yapıştır") return end
+		local name = trim(nameBox.Text)
+		if name == "" then name = "Kütüphane " .. (#lib + 1) end
+		lib[#lib + 1] = {name = name, code = code}
+		H.savePlugins()
+		rebuildLib()
+		toastHook("Kütüphaneye kaydedildi: " .. name)
+	end, "Kutuphane kaydet")
+	saveLibBtn.LayoutOrder = 6
+	saveLibBtn.Size = UDim2.new(1, 0, 0, 34)
+	cnt[PLG] = 1000 -- satırlar bu elemanların altına gelir (sıra açıkça verilir)
+
+	local function libInstall(name, code)
+		local shared, sname, scode = unwrap(code)
+		if shared then
+			if not scode then toastHook("Kayıt geçersiz") return end
+			name, code = sname, scode
+		end
+		for _, p in ipairs(plugins) do
+			if p.name == name then toastHook("Zaten ekli: " .. name) return end
+		end
+		if typeof(loadstring) ~= "function" then
+			toastHook("Bu ortamda loadstring yok (executor gerekli)")
+			return
+		end
+		local perms, riskCount = H.permText(name, code)
+		local run = riskCount == 0 and not shared
+		install(name, code, run)
+		if run then
+			toastHook("Eklendi: " .. name)
+		else
+			showInfo(perms .. "\nÇalıştırılmadı: incele, sonra listeden Aç'a bas.")
+		end
+	end
+
+	local function heading(order, text)
+		local row = newRow(PLG)
+		row.LayoutOrder = order
+		local l = rowLabel(row, 1)
+		l.Text = text
+		l.Font = Enum.Font.GothamBold
+	end
+
+	heading(500, "— Hazır Eklentiler —")
+	for i, e in ipairs(H.LIB) do
+		local row = newRow(PLG)
+		row.LayoutOrder = 500 + i
+		rowLabel(row, 0.62).Text = e.name
+		rowBtn(row, "Bilgi", 0.62, 0.19, function() showInfo(e.name .. "\n" .. e.desc) end)
+		rowBtn(row, "Ekle", 0.81, 0.19, function() libInstall(e.name, e.code) end)
+	end
+	heading(700, "— Kütüphanem —")
+
+	rebuildLib = function()
+		for _, r in ipairs(libRows) do r:Destroy() end
+		libRows = {}
+		for i, e in ipairs(lib) do
+			local row = newRow(PLG)
+			row.LayoutOrder = 700 + i
+			libRows[#libRows + 1] = row
+			rowLabel(row, 0.5).Text = e.name
+			rowBtn(row, "İzin", 0.5, 0.17, function()
+				local shared, sname, scode = unwrap(e.code)
+				if shared then
+					if scode then showInfo((H.permText(sname, scode))) else toastHook("Kayıt geçersiz") end
+				else
+					showInfo((H.permText(e.name, e.code)))
+				end
+			end)
+			rowBtn(row, "Ekle", 0.67, 0.17, function() libInstall(e.name, e.code) end)
+			rowBtn(row, "Sil", 0.84, 0.16, function()
+				for j, x in ipairs(lib) do
+					if x == e then table.remove(lib, j) break end
+				end
+				H.savePlugins()
+				rebuildLib()
+			end)
+		end
+		if #lib == 0 then
+			local row = newRow(PLG)
+			row.LayoutOrder = 701
+			libRows[1] = row
+			rowLabel(row, 1).Text = "Boş. Kutudaki kodu 'Kütüphaneye Kaydet' ile ekle."
+		end
+	end
 
 	rebuild = function()
 		for _, r in ipairs(rows) do r:Destroy() end
 		rows = {}
-		for _, pl in ipairs(plugins) do
+		for i, pl in ipairs(plugins) do
 			local row = newRow(PLG)
+			row.LayoutOrder = 100 + i
 			rows[#rows + 1] = row
-			rowLabel(row, 0.4).Text = pl.name .. " · " .. (not pl.on and "kapalı" or (pl.rt and "çalışıyor" or "hata"))
-			rowBtn(row, pl.on and "Kapat" or "Aç", 0.4, 0.2, function()
+			local lbl = rowLabel(row, 0.24)
+			lbl.TextWrapped = true
+			lbl.TextSize = 11
+			lbl.Text = pl.name .. "\n" .. (not pl.on and "kapalı" or (pl.rt and "çalışıyor" or "hata"))
+			rowBtn(row, pl.on and "Kapat" or "Aç", 0.24, 0.152, function()
 				if pl.on then
 					pl.on = false
 					stopPlugin(pl)
@@ -1838,17 +2228,29 @@ do
 				H.savePlugins()
 				rebuild()
 			end)
-			rowBtn(row, "Düzenle", 0.6, 0.2, function()
+			rowBtn(row, "Düz.", 0.392, 0.152, function()
 				editing = pl
 				nameBox.Text = pl.name
 				codeBox.Text = pl.code
 				addBtn.Text = "Kaydet (güncelle)"
 				toastHook("Kodu değiştirip Kaydet'e bas")
 			end)
-			rowBtn(row, "Sil", 0.8, 0.2, function()
+			rowBtn(row, "İzin", 0.544, 0.152, function() showInfo((H.permText(pl.name, pl.code))) end)
+			rowBtn(row, "Paylaş", 0.696, 0.152, function()
+				local text = shareText(pl)
+				if not text then toastHook("Paylaşım metni oluşturulamadı") return end
+				if typeof(setclipboard) == "function" then
+					pcall(setclipboard, text)
+					toastHook("Paylaşım metni kopyalandı")
+				else
+					codeBox.Text = text
+					toastHook("Metin kutuya yazıldı: kopyala")
+				end
+			end)
+			rowBtn(row, "Sil", 0.848, 0.152, function()
 				stopPlugin(pl)
-				for i, p in ipairs(plugins) do
-					if p == pl then table.remove(plugins, i) break end
+				for j, p in ipairs(plugins) do
+					if p == pl then table.remove(plugins, j) break end
 				end
 				if editing == pl then
 					editing = nil
@@ -1861,12 +2263,13 @@ do
 		end
 		if #plugins == 0 then
 			local row = newRow(PLG)
+			row.LayoutOrder = 100
 			rows[1] = row
-			rowLabel(row, 1).Text = "Eklenti yok. Kodu yapıştırıp Ekle'ye bas."
+			rowLabel(row, 1).Text = "Eklenti yok. Kodu yapıştırıp Ekle'ye bas ya da aşağıdan hazır olanı seç."
 		end
 	end
 
-	-- kayıtlı eklentileri oku
+	-- kayıtlı eklentileri ve kütüphaneyi oku
 	local store = H.read(H.PLUG_FILE, "AM_Plugins")
 	if store and type(store.plugins) == "table" then
 		for _, e in ipairs(store.plugins) do
@@ -1878,12 +2281,20 @@ do
 			end
 		end
 	end
+	if store and type(store.lib) == "table" then
+		for _, e in ipairs(store.lib) do
+			if type(e) == "table" and type(e.name) == "string" and type(e.code) == "string" then
+				lib[#lib + 1] = {name = e.name, code = e.code}
+			end
+		end
+	end
 
 	function H.startPlugins()
 		for _, pl in ipairs(plugins) do
 			if pl.on then runPlugin(pl) end
 		end
 		rebuild()
+		rebuildLib()
 	end
 end
 
@@ -1971,9 +2382,68 @@ cx.Parent = cframe
 corner(cx, 10)
 bind(cx.Activated, function() T.counterbtn(false) end)
 
+-- Void v2 ekran butonu (sürüklenebilir, X ile kaldırılır; Void sekmesinden geri açılır) + HUD
+do
+	local vf = Instance.new("Frame")
+	vf.AnchorPoint = Vector2.new(1, 0.5)
+	vf.Position = UDim2.new(1, -104, 0.5, 56)
+	vf.Size = UDim2.new(0, 74, 0, 40)
+	vf.BackgroundTransparency = 1
+	vf.Parent = gui
+	local vb = Instance.new("TextButton")
+	vb.Size = UDim2.new(1, 0, 1, 0)
+	vb.TextColor3 = Color3.new(1, 1, 1)
+	vb.Font = Enum.Font.GothamBold
+	vb.TextSize = 12
+	vb.Text = "Void v2"
+	vb.AutoButtonColor = false
+	vb.Parent = vf
+	corner(vb, 10)
+	paint(function() vb.BackgroundColor3 = COL.tabOn end)
+	makeDrag(vb, vf, function() H.voidV2() end)
+	local vx = Instance.new("TextButton")
+	vx.AnchorPoint = Vector2.new(1, 0)
+	vx.Position = UDim2.new(1, 6, 0, -6)
+	vx.Size = UDim2.new(0, 20, 0, 20)
+	vx.BackgroundColor3 = Color3.fromRGB(200, 50, 60)
+	vx.TextColor3 = Color3.new(1, 1, 1)
+	vx.Font = Enum.Font.GothamBold
+	vx.TextSize = 12
+	vx.Text = "X"
+	vx.ZIndex = 3
+	vx.Parent = vf
+	corner(vx, 10)
+	bind(vx.Activated, function() T.v2btn(false) end)
+	H.vframe = vf
+
+	-- HUD: açık koruma sayısı, ping, FPS (sürüklenebilir)
+	local hf = Instance.new("Frame")
+	hf.Position = UDim2.new(0, 110, 0, 6)
+	hf.Size = UDim2.new(0, 236, 0, 22)
+	hf.BackgroundTransparency = 0.35
+	hf.BorderSizePixel = 0
+	hf.Active = true
+	hf.Parent = gui
+	corner(hf, 8)
+	paint(function() hf.BackgroundColor3 = COL.bg end)
+	local hl = Instance.new("TextLabel")
+	hl.BackgroundTransparency = 1
+	hl.Position = UDim2.new(0, 6, 0, 0)
+	hl.Size = UDim2.new(1, -12, 1, 0)
+	hl.TextColor3 = Color3.new(1, 1, 1)
+	hl.Font = Enum.Font.GothamMedium
+	hl.TextSize = 11
+	hl.Text = "FPS - · Ping - · Koruma -"
+	hl.Parent = hf
+	makeDrag(hf, hf)
+	H.hudF, H.hudL = hf, hl
+end
+
 repaintQuick = function()
 	cframe.Visible = S.counterbtn
 	qbar.Visible = S.quickbar
+	if H.vframe then H.vframe.Visible = S.v2btn end
+	if H.hudF then H.hudF.Visible = S.hud end
 	qHold.BackgroundColor3 = S.voidhold and COL.on or COL.off
 end
 paint(repaintQuick)
@@ -2290,13 +2760,41 @@ addMod("anticar", function(x)
 	local any = false
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(x.r.Position, CFG.carRadius, op)) do
 		if not p.Anchored and p.CanCollide and p.AssemblyRootPart ~= mine
-			and p.AssemblyLinearVelocity.Magnitude > CFG.carSpeed then
+			and (p.AssemblyLinearVelocity.Magnitude > CFG.carSpeed or p.AssemblyAngularVelocity.Magnitude > CFG.carSpin) then
 			p.CanCollide = false
 			carOff[p] = true
 			any = true
 		end
 	end
 	if any then flag("anticar", "Hızlı araç/cisim etkisiz bırakıldı") end
+end)
+
+-- Anti-Seat Fling: hızla gelen koltuk / araç koltuğu ve ona bağlı tüm parçalar (içindeki oyuncu dahil) etkisiz bırakılır
+addMod("antiseat", function(x)
+	if not S.antiseat then return end
+	H.seatAcc = (H.seatAcc or 0) + x.dt
+	if H.seatAcc < 0.1 then return end
+	H.seatAcc = 0
+	op.FilterDescendantsInstances = {x.c}
+	local mine = x.h.SeatPart and x.h.SeatPart.AssemblyRootPart
+	local any = false
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(x.r.Position, CFG.carRadius, op)) do
+		if (p:IsA("Seat") or p:IsA("VehicleSeat")) and not p.Anchored and p.AssemblyRootPart ~= mine then
+			local occ = p.Occupant
+			local foreign = occ ~= nil and occ.Parent ~= x.c
+			local lim = foreign and CFG.carSpeed * 0.5 or CFG.carSpeed
+			if p.AssemblyLinearVelocity.Magnitude > lim or p.AssemblyAngularVelocity.Magnitude > CFG.carSpin then
+				for _, q in ipairs(p:GetConnectedParts(true)) do
+					if q.CanCollide and not q:IsDescendantOf(x.c) then
+						q.CanCollide = false
+						carOff[q] = true
+						any = true
+					end
+				end
+			end
+		end
+	end
+	if any then flag("antiseat", "Hızlı koltuk/araç etkisiz bırakıldı") end
 end)
 
 -- attach / freeze taraması (10 Hz)
@@ -2469,7 +2967,7 @@ task.spawn(function()
 			for p in pairs(carOff) do
 				if not p.Parent then
 					carOff[p] = nil
-				elseif not myr or p.AssemblyLinearVelocity.Magnitude < CFG.carSpeed * 0.5
+				elseif not myr or (p.AssemblyLinearVelocity.Magnitude < CFG.carSpeed * 0.5 and p.AssemblyAngularVelocity.Magnitude < CFG.carSpin * 0.5)
 					or (p.Position - myr.Position).Magnitude > CFG.carRadius + 15 then
 					p.CanCollide = true
 					carOff[p] = nil
@@ -2491,6 +2989,9 @@ task.spawn(function()
 			local ping = math.floor(lp:GetNetworkPing() * 1000)
 			local spd = myr and math.floor(myr.AssemblyLinearVelocity.Magnitude) or 0
 			stats.Text = ("FPS %d · Ping %dms\nHız %d · Engellenen: %d"):format(fps, ping, spd, blocked)
+			local nOn = 0
+			for _, k in ipairs(ANTI) do if S[k] then nOn += 1 end end
+			H.hudL.Text = ("FPS %d · Ping %dms · Koruma %d/%d"):format(fps, ping, nOn, #ANTI)
 
 			H.track()
 				if dirty then dirty = false save() end
