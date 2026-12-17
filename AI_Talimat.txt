@@ -15,6 +15,12 @@ AM.page(ad)                              sayfa (sekme) oluşturur. Yeni ad = yen
 AM.button(sayfa, yazı, fn)               buton ekler. Basınca fn(buton) çalışır.
 AM.toggle(sayfa, yazı, fn, varsayılan)   aç/kapat anahtarı. fn(açıkMı) çağrılır. (buton, ayarla) döner; ayarla(true/false) ile koddan değiştirilir.
 AM.stepper(sayfa, yazı, başlangıç, min, maks, adım, fn)   her basışta değer artar, sona gelince başa döner. fn(değer) çağrılır.
+AM.slider(sayfa, yazı, başlangıç, min, maks, adım, fn)   düğme değeri artırır, yanındaki sayı kutusuna da yazılabilir. fn(değer) çağrılır. (buton, ayarla) döner.
+AM.input(sayfa, yazı, varsayılan, fn)   yazı/sayı kutusu. Kutudan çıkınca fn(metin, sayı veya nil) çağrılır.
+AM.dropdown(sayfa, yazı, {"a","b","c"}, fn, varsayılan)   her basışta sıradaki seçenek gelir. fn(seçenek, sıra) çağrılır.
+AM.players()                             kendin hariç oyuncuların listesini verir.
+AM.esp(oyuncu, açıkMı)                   o oyuncuyu menünün ESP sistemiyle işaretler (açıkMı boşsa ters çevirir).
+AM.emit(ad, ...) / AM.listen(ad, fn)     eklentiler arası mesajlaşma. listen otomatik temizlenir.
 AM.loop(fn)                              her karede fn(dt) çalışır (Heartbeat).
 AM.on(signal, fn)                        olay bağlar. Örn: AM.on(workspace.ChildAdded, function(c) end)
 AM.keybind("F", fn)                      PC klavye tuşu (Enum.KeyCode adı).
