@@ -123,7 +123,10 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.2"
+H.VER = "3.3"
+function H.partAdd() end
+function H.backup() end
+function H.restore() end
 H.espSel, H.bus = {}, {}
 H.TW = game:GetService("TweenService")
 H.sw = {}
@@ -329,6 +332,11 @@ local THEMES = {
 	{n = "Yeşil",    bg = Color3.fromRGB(14, 22, 18), off = Color3.fromRGB(32, 52, 42), on = Color3.fromRGB(30, 150, 80),  tab = Color3.fromRGB(28, 46, 38), tabOn = Color3.fromRGB(40, 160, 100), accent = Color3.fromRGB(120, 230, 170)},
 	{n = "Okyanus",  bg = Color3.fromRGB(12, 20, 30), off = Color3.fromRGB(30, 48, 66), on = Color3.fromRGB(30, 140, 150), tab = Color3.fromRGB(26, 42, 58), tabOn = Color3.fromRGB(40, 110, 200), accent = Color3.fromRGB(120, 190, 255)},
 	{n = "Siyah",    bg = Color3.fromRGB(8, 8, 8),    off = Color3.fromRGB(30, 30, 30), on = Color3.fromRGB(60, 150, 60),  tab = Color3.fromRGB(24, 24, 24), tabOn = Color3.fromRGB(90, 90, 90),   accent = Color3.fromRGB(200, 200, 200)},
+	{n = "Turuncu",  bg = Color3.fromRGB(26, 18, 12), off = Color3.fromRGB(62, 44, 32), on = Color3.fromRGB(190, 110, 30), tab = Color3.fromRGB(52, 38, 28), tabOn = Color3.fromRGB(220, 120, 40), accent = Color3.fromRGB(255, 170, 90)},
+	{n = "Pembe",    bg = Color3.fromRGB(26, 14, 22), off = Color3.fromRGB(60, 36, 52), on = Color3.fromRGB(180, 60, 130), tab = Color3.fromRGB(50, 30, 44), tabOn = Color3.fromRGB(210, 70, 150), accent = Color3.fromRGB(255, 140, 200)},
+	{n = "Gece",     bg = Color3.fromRGB(10, 12, 28), off = Color3.fromRGB(28, 32, 64), on = Color3.fromRGB(40, 100, 200), tab = Color3.fromRGB(22, 26, 56), tabOn = Color3.fromRGB(60, 80, 220), accent = Color3.fromRGB(130, 150, 255)},
+	{n = "Gün Batımı", bg = Color3.fromRGB(28, 12, 20), off = Color3.fromRGB(64, 30, 44), on = Color3.fromRGB(200, 70, 60), tab = Color3.fromRGB(52, 26, 38), tabOn = Color3.fromRGB(230, 90, 70), accent = Color3.fromRGB(255, 160, 110)},
+	{n = "Neon",     bg = Color3.fromRGB(6, 10, 10), off = Color3.fromRGB(20, 36, 36), on = Color3.fromRGB(0, 200, 140), tab = Color3.fromRGB(14, 28, 28), tabOn = Color3.fromRGB(0, 190, 160), accent = Color3.fromRGB(60, 255, 200)},
 }
 local COL = {}
 local paints = {}
@@ -2352,12 +2360,96 @@ end)
 		l.Font = Enum.Font.GothamBold
 	end
 
+	H.LIB_V33 = {
+		{
+			name = "Koordinat Kaydı", ver = "1.1", note = "Çoklu kayıt, son konuma git, konumu göster.",
+			desc = "Konumunu kaydeder, son kayda ışınlar. 'Koordinat' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Koordinat")
+local kayit = {}
+AM.button(sayfa, "Konumu Kaydet", function()
+	local r = AM.root()
+	if not r then AM.toast("Karakter yok") return end
+	kayit[#kayit + 1] = r.CFrame
+	AM.toast("Kaydedildi #" .. #kayit)
+end)
+AM.button(sayfa, "Son Kayda Git", function()
+	local cf = kayit[#kayit]
+	if cf then AM.teleport(cf) else AM.toast("Kayıt yok") end
+end)
+AM.button(sayfa, "Konumu Göster", function()
+	local r = AM.root()
+	if r then
+		local p = r.Position
+		AM.toast(("X %d  Y %d  Z %d"):format(p.X, p.Y, p.Z))
+	end
+end)
+AM.button(sayfa, "Kayıtları Sil", function()
+	kayit = {}
+	AM.toast("Kayıtlar silindi")
+end)
+]==],
+		},
+		{
+			name = "Hız Ölçer", ver = "1.0", note = "İlk sürüm: anlık hız ve zirve.",
+			desc = "Anlık ve zirve hızını gösterir. 'Hız Ölçer' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Hız Ölçer")
+local b = AM.button(sayfa, "Hız: -", function() end)
+local acc, zirve = 0, 0
+AM.loop(function(dt)
+	acc += dt
+	if acc < 0.25 then return end
+	acc = 0
+	local r = AM.root()
+	if not r then return end
+	local v = r.AssemblyLinearVelocity.Magnitude
+	zirve = math.max(zirve, v)
+	b.Text = ("Hız: %d · Zirve: %d"):format(v, zirve)
+end)
+AM.button(sayfa, "Zirveyi Sıfırla", function() zirve = 0 end)
+]==],
+		},
+		{
+			name = "Oyuncu Takibi", ver = "1.0", note = "İlk sürüm: hedef seç, ESP, yanına git.",
+			desc = "Listeden hedef oyuncu seçer (her basışta sıradaki), ESP koyar, yanına ışınlar. 'Takip' sekmesi eklenir.",
+			code = [==[
+local AM = ...
+local sayfa = AM.page("Takip")
+local idx, hedef = 0, nil
+local b
+b = AM.button(sayfa, "Hedef: -", function()
+	local l = AM.players()
+	if #l == 0 then
+		hedef = nil
+		b.Text = "Hedef: yok"
+		return
+	end
+	idx = (idx % #l) + 1
+	hedef = l[idx]
+	b.Text = "Hedef: " .. hedef.Name
+end)
+AM.toggle(sayfa, "Hedefe ESP", function(v)
+	if hedef then AM.esp(hedef, v) end
+end, false)
+AM.button(sayfa, "Hedefin Yanına Git", function()
+	local tr = hedef and hedef.Character and hedef.Character:FindFirstChild("HumanoidRootPart")
+	if tr then AM.teleport(tr.CFrame * CFrame.new(0, 0, 4)) else AM.toast("Hedef yok") end
+end)
+]==],
+		},
+	}
+	for _, e in ipairs(H.LIB_V33) do H.LIB[#H.LIB + 1] = e end
+	for _, e in ipairs(H.LIB) do e.ver = e.ver or "1.0" end
+
 	heading(500, "— Hazır Eklentiler —")
 	for i, e in ipairs(H.LIB) do
 		local row = newRow(PLG)
 		row.LayoutOrder = 500 + i
 		rowLabel(row, 0.62).Text = e.name
-		rowBtn(row, "Bilgi", 0.62, 0.19, function() showInfo(e.name .. "\n" .. e.desc) end)
+		rowBtn(row, "Bilgi", 0.62, 0.19, function() showInfo(e.name .. " v" .. tostring(e.ver) .. "\n" .. e.desc .. (e.note and ("\nSürüm notu: " .. e.note) or "")) end)
 		rowBtn(row, "Ekle", 0.81, 0.19, function() libInstall(e.name, e.code) end)
 	end
 	heading(700, "— Kütüphanem —")
@@ -3269,7 +3361,8 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• ESP: isim, mesafe, can, kutu, vurgu, çizgi, takım, renk\n"
 	.. "• Whitelist / Yoksay listesi, profil yöneticisi\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
-	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen"
+	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
+	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti"
 
 -- sayı/yazı kutusu içeren düğme (eklenti API ve Menü 1 için)
 function H.boxIn(b, default, width)
@@ -3673,12 +3766,12 @@ H.safe("anim", function()
 		g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(1, 1, 1):Lerp(COL.accent, 0.55))
 	end
 	function H.bgText()
-		return "Arka plan: " .. ({[0] = "Yok", "Düz", "Hareketli"})[UI.bgmode or 0]
+		return "Arka plan: " .. ({[0] = "Yok", "Düz", "Hareketli", "Hareketli+Parçacık"})[UI.bgmode or 0]
 	end
 	function H.bgApply()
 		local m = UI.bgmode or 0
 		for _, t in ipairs(H.bgT) do
-			t.g.Enabled = (m == 2)
+			t.g.Enabled = (m >= 2)
 			if t.hz then t.f.Visible = m > 0 end
 		end
 	end
@@ -3692,7 +3785,7 @@ H.safe("anim", function()
 	end
 	paint(function() for _, t in ipairs(H.bgT) do H.bgColor(t.g) end end)
 	bind(RS.Heartbeat, function()
-		if UI.bgmode == 2 then
+		if (UI.bgmode or 0) >= 2 then
 			local a = (os.clock() * 25) % 360
 			for _, t in ipairs(H.bgT) do t.g.Rotation = a end
 		end
@@ -3710,6 +3803,59 @@ H.safe("anim", function()
 		sc.Scale = 0.9
 		H.TW:Create(sc, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1}):Play()
 	end
+end)
+
+-- Parçacıklar (arka plan modu 3)
+H.safe("parcacik", function()
+	H.partT = {}
+	function H.partAdd(frame)
+		local c = Instance.new("Frame")
+		c.Name = "_AM_P"
+		c.BackgroundTransparency = 1
+		c.Size = UDim2.fromScale(1, 1)
+		c.ClipsDescendants = true
+		c.ZIndex = 0
+		c.Active = false
+		c.Visible = false
+		c.Parent = frame
+		local dots = {}
+		for i = 1, 16 do
+			local d = Instance.new("Frame")
+			local s = math.random(3, 7)
+			d.Size = UDim2.fromOffset(s, s)
+			d.BorderSizePixel = 0
+			d.BackgroundTransparency = 0.6
+			d.BackgroundColor3 = COL.accent
+			d.ZIndex = 0
+			d.Parent = c
+			corner(d, 4)
+			dots[#dots + 1] = {f = d, x = math.random(), y = math.random(), v = 0.02 + math.random() * 0.04, w = math.random() * 6}
+		end
+		H.partT[#H.partT + 1] = {c = c, dots = dots}
+	end
+	paint(function()
+		for _, t in ipairs(H.partT) do
+			for _, d in ipairs(t.dots) do d.f.BackgroundColor3 = COL.accent end
+		end
+	end)
+	bind(RS.Heartbeat, function(dt)
+		local on = UI.bgmode == 3
+		for _, t in ipairs(H.partT) do
+			t.c.Visible = on
+			if on then
+				for _, d in ipairs(t.dots) do
+					d.y = d.y - d.v * dt
+					if d.y < -0.05 then
+						d.y = 1.05
+						d.x = math.random()
+					end
+					d.w = d.w + dt
+					d.f.Position = UDim2.fromScale(d.x + math.sin(d.w) * 0.01, d.y)
+				end
+			end
+		end
+	end)
+	H.partAdd(main)
 end)
 
 -- Bildirim yığını
@@ -3791,6 +3937,21 @@ tog(P3, "ESP (tüm oyuncular)", "esp")
 tog(P3, "Avatar Kopya Uyarısı", "avatarwatch")
 tog(P3, "Saat (sağ üst)", "clock")
 
+-- Yedek yuvaları (tüm oyunlarda ortak dosya: bir oyunda al, başka oyunda geri yükle)
+H.bslot = 1
+function H.backup(slot)
+	local d = H.collect()
+	d.plugins = H.pluginList and H.pluginList() or {}
+	local ok = H.write("AdminMenu_rip_backup_" .. slot .. ".json", "AM_Backup_" .. slot, d)
+	toastHook(ok and ("Yedek " .. slot .. " alındı") or "Yedek alınamadı")
+end
+function H.restore(slot)
+	local d = H.read("AdminMenu_rip_backup_" .. slot .. ".json", "AM_Backup_" .. slot)
+	if not d then toastHook("Yedek " .. slot .. " bulunamadı") return end
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, d)
+	if ok then H.importJson(json) end
+end
+
 -- Menü 1 · Ayar sayfasına yeni düğmeler
 section(P5, "v3.2")
 do
@@ -3826,8 +3987,14 @@ do
 		profBtn.Text = profText()
 	end, "profil sil")
 end
+btn(P5, "Yedek Yuvası: 1", function(b)
+	H.bslot = (H.bslot % 3) + 1
+	b.Text = "Yedek Yuvası: " .. H.bslot
+end, "yedek yuva")
+btn(P5, "Yedeğe Kaydet", function() H.backup(H.bslot) end, "yedek kaydet")
+btn(P5, "Yedekten Geri Yükle", function() H.restore(H.bslot) end, "yedek geri yukle")
 btn(P5, H.bgText(), function(b)
-	UI.bgmode = ((UI.bgmode or 0) + 1) % 3
+	UI.bgmode = ((UI.bgmode or 0) + 1) % 4
 	H.bgApply()
 	b.Text = H.bgText()
 	dirty = true
@@ -4173,6 +4340,7 @@ H.m2ok, H.m2err = pcall(function()
 		}, root2)
 		paint(function() bd.BackgroundColor3 = COL.bg end)
 		H.bgAdd(bd, true)
+		H.partAdd(bd)
 	end
 
 	local ttl = label(root2, {
@@ -4671,7 +4839,7 @@ H.m2ok, H.m2err = pcall(function()
 			toastHook(save() and "Ayarlar kaydedildi" or "Kaydedilemedi")
 		end, 5, 32)
 		pill(b1, H.bgText(), function(b)
-			UI.bgmode = ((UI.bgmode or 0) + 1) % 3
+			UI.bgmode = ((UI.bgmode or 0) + 1) % 4
 			H.bgApply()
 			b.Text = H.bgText()
 			dirty = true
@@ -4695,6 +4863,11 @@ H.m2ok, H.m2err = pcall(function()
 			showTab("Eklenti")
 		end, 2, 32)
 		pill(b2, "Anti-Fling Testi", function() H.flingTest() end, 3, 32)
+		M.bslotBtn = pill(b2, "Yedek Yuvası: 1", function(b)
+			H.bslot = (H.bslot % 3) + 1
+			b.Text = "Yedek Yuvası: " .. H.bslot
+		end, 6, 32)
+		pillRow(b2, "Yedeğe Kaydet", function() H.backup(H.bslot) end, "Geri Yükle", function() H.restore(H.bslot) end, 7)
 		M.profName = mk("TextBox", {
 			Size = UDim2.new(1, -4, 0, 30), BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false,
 			PlaceholderText = "Profil adı (Oyun, Savunma…)", PlaceholderColor3 = GRAY, Text = "", TextColor3 = WHITE,
