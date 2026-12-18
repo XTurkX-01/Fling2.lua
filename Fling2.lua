@@ -132,7 +132,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.5"
+H.VER = "3.6"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -141,9 +141,12 @@ H.TW = game:GetService("TweenService")
 H.sw = {}
 function H.isWL(p) return type(UI.wl) == "table" and UI.wl[tostring(p.UserId)] ~= nil end
 function H.isIG(p) return type(UI.ig) == "table" and UI.ig[tostring(p.UserId)] ~= nil end
+H.fails, H.mods = {}, 0
 function H.safe(name, fn)
 	local ok, e = pcall(fn)
+	if ok then H.mods += 1 end
 	if not ok then
+		H.fails[#H.fails + 1] = name
 		warn("[AdminMenu] " .. name .. " yüklenemedi: " .. tostring(e))
 		if pushLog then pcall(pushLog, name .. " hatası: " .. tostring(e)) end
 	end
@@ -201,7 +204,7 @@ end
 -- skipWin = true: pencere konumu/boyutu içe aktarılmaz
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
-		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string",
+		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number",
 		routetp = "boolean", routeloop = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
@@ -396,6 +399,170 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = pg
+
+-- Açılış ekranı: kale + yuvarlak logo, RGB çerçeve (Frame ile çizilir: font/emoji gerekmez)
+H.SPLASH_NAMES = {"Her zaman", "Sadece yeni sürümde", "Kapalı"}
+function H.splashText() return "Açılış: " .. H.SPLASH_NAMES[(UI.splashmode or 0) + 1] end
+function H.splashWanted()
+	local m = UI.splashmode or 0
+	if m == 2 then return false end
+	if m == 1 and UI.sseen == H.VER then return false end
+	return true
+end
+function H.splashShow(preview)
+	if H.splashOn then return end
+	H.splashOn = true
+	local TW = H.TW
+	local sg = Instance.new("CanvasGroup")
+	sg.Name = "_AM_Splash"
+	sg.Size = UDim2.fromScale(1, 1)
+	sg.BackgroundColor3 = Color3.new(0, 0, 0)
+	sg.BorderSizePixel = 0
+	sg.ZIndex = 100
+	sg.Active = true
+	sg.Parent = gui
+
+	local function mkf(parent, size, pos, col, z)
+		local f = Instance.new("Frame")
+		f.Size, f.Position, f.BackgroundColor3, f.BorderSizePixel, f.ZIndex = size, pos, col, 0, z or 101
+		f.Parent = parent
+		return f
+	end
+	local RAINBOW = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+		ColorSequenceKeypoint.new(1 / 6, Color3.fromRGB(255, 255, 0)),
+		ColorSequenceKeypoint.new(2 / 6, Color3.fromRGB(0, 255, 0)),
+		ColorSequenceKeypoint.new(3 / 6, Color3.fromRGB(0, 255, 255)),
+		ColorSequenceKeypoint.new(4 / 6, Color3.fromRGB(0, 0, 255)),
+		ColorSequenceKeypoint.new(5 / 6, Color3.fromRGB(255, 0, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+	})
+
+	local logo = Instance.new("Frame")
+	logo.AnchorPoint = Vector2.new(0.5, 0.5)
+	logo.Position = UDim2.fromScale(0.5, 0.40)
+	logo.Size = UDim2.fromOffset(150, 150)
+	logo.BackgroundTransparency = 1
+	logo.ZIndex = 101
+	logo.Parent = sg
+	local sc = Instance.new("UIScale")
+	sc.Scale = 0.5
+	sc.Parent = logo
+
+	-- yuvarlak RGB çerçeve
+	local ring = mkf(logo, UDim2.fromScale(1, 1), UDim2.new(), Color3.new(0, 0, 0), 101)
+	ring.BackgroundTransparency = 1
+	corner(ring, 75)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 5
+	stroke.Color = Color3.new(1, 1, 1)
+	stroke.Parent = ring
+	local sgrad = Instance.new("UIGradient")
+	sgrad.Color = RAINBOW
+	sgrad.Parent = stroke
+
+	-- kale (84x70 alan, ortalı)
+	local castle = Instance.new("Frame")
+	castle.AnchorPoint = Vector2.new(0.5, 0.5)
+	castle.Position = UDim2.fromScale(0.5, 0.5)
+	castle.Size = UDim2.fromOffset(84, 70)
+	castle.BackgroundTransparency = 1
+	castle.ZIndex = 102
+	castle.Parent = logo
+	local W, K = COL.accent, Color3.new(0, 0, 0)
+	local function blk(x, y, w, h, col) return mkf(castle, UDim2.fromOffset(w, h), UDim2.fromOffset(x, y), col or W, 102) end
+	blk(0, 8, 24, 62)   -- sol kule
+	blk(60, 8, 24, 62)  -- sağ kule
+	blk(24, 28, 36, 42) -- gövde
+	for _, x in ipairs({0, 9, 18, 60, 69, 78}) do blk(x, 0, 6, 8) end -- kule mazgalları
+	blk(28, 20, 8, 8)
+	blk(48, 20, 8, 8)    -- gövde mazgalları
+	blk(9, 26, 6, 10, K)
+	blk(69, 26, 6, 10, K) -- pencereler
+	local arch = blk(34, 46, 16, 16, K)
+	corner(arch, 8)
+	blk(34, 54, 16, 16, K) -- kapı
+
+	local function txt(text, size, y, col, bold)
+		local l = Instance.new("TextLabel")
+		l.AnchorPoint = Vector2.new(0.5, 0.5)
+		l.Position = UDim2.fromScale(0.5, y)
+		l.Size = UDim2.fromOffset(360, size + 8)
+		l.BackgroundTransparency = 1
+		l.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
+		l.TextSize = size
+		l.TextColor3 = col
+		l.Text = text
+		l.TextTransparency = 1
+		l.ZIndex = 101
+		l.Parent = sg
+		return l
+	end
+	local title = txt("ADMIN MENÜ", 30, 0.67, Color3.new(1, 1, 1), true)
+	local sub = txt("v" .. H.VER .. " · by rip", 13, 0.72, COL.accent, false)
+	local stat = txt("", 12, 0.85, Color3.fromRGB(170, 170, 185), false)
+	local hint = txt("Geçmek için dokun / tuşa bas", 11, 0.94, Color3.fromRGB(110, 110, 125), false)
+
+	local barBg = mkf(sg, UDim2.fromOffset(240, 6), UDim2.new(0.5, -120, 0.78, 0), Color3.fromRGB(30, 30, 36), 101)
+	corner(barBg, 3)
+	local fill = mkf(barBg, UDim2.fromScale(0, 1), UDim2.new(), Color3.new(1, 1, 1), 102)
+	corner(fill, 3)
+	local bgrad = Instance.new("UIGradient")
+	bgrad.Color = RAINBOW
+	bgrad.Parent = fill
+
+	task.spawn(function()
+		local t0 = os.clock()
+		local DUR = 3.0
+		local skip = false
+		local c1 = UIS.InputBegan:Connect(function()
+			if os.clock() - t0 > 0.35 then skip = true end
+		end)
+		local c2 = RS.RenderStepped:Connect(function()
+			local t = os.clock() - t0
+			sgrad.Rotation = (t * 200) % 360
+			bgrad.Rotation = (-t * 120) % 360
+			fill.Size = UDim2.fromScale(math.clamp(t / DUR, 0, 1), 1)
+			local nf = #H.fails
+			if nf > 0 then
+				stat.Text = "Yüklenemedi: " .. table.concat(H.fails, ", ")
+				stat.TextColor3 = Color3.fromRGB(255, 120, 120)
+			else
+				stat.Text = "Modüller yüklendi: " .. (H.mods or 0)
+			end
+		end)
+		TW:Create(sc, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+		task.delay(0.35, function()
+			local fi = TweenInfo.new(0.5)
+			TW:Create(title, fi, {TextTransparency = 0}):Play()
+			TW:Create(sub, fi, {TextTransparency = 0}):Play()
+			TW:Create(stat, fi, {TextTransparency = 0}):Play()
+			TW:Create(hint, fi, {TextTransparency = 0}):Play()
+		end)
+		task.delay(0.6, function() H.sfx("open") end)
+		while os.clock() - t0 < DUR and not skip and alive do task.wait() end
+		local tw = TW:Create(sg, TweenInfo.new(skip and 0.15 or 0.4), {GroupTransparency = 1})
+		tw:Play()
+		tw.Completed:Wait()
+		c1:Disconnect()
+		c2:Disconnect()
+		sg:Destroy()
+		H.splashOn = false
+		if not preview then
+			local f = {}
+			for _, n in ipairs(H.fails) do f[#f + 1] = n end
+			if H.m2ok == false then f[#f + 1] = "Menü 2" end
+			if #f > 0 then
+				task.wait(0.3)
+				toastHook("Yüklenemeyen modül: " .. table.concat(f, ", "))
+			end
+		end
+	end)
+end
+if H.splashWanted() then
+	UI.sseen = H.VER
+	H.splashShow()
+end
 
 -- Sürükleme: tutamaç (handle) hedefi (target) taşır; kısa dokunuş = onTap
 local function makeDrag(handle, target, onTap)
@@ -3392,6 +3559,7 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
 	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
 	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
+	.. "• v3.6: açılış ekranı (kale logo, RGB çerçeve), yüklenemeyen modül uyarısı\n"
 	.. "• v3.5: Target (seçilen kişinin sohbet kaydı + anahtar kelime sayımı) ve Parrot (yazdığını taklit) sekmeleri\n"
 	.. "• v3.4: Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, denetleyici, Remote listesi, sohbet uyarısı, mağaza, ses"
 
@@ -4037,6 +4205,12 @@ btn(P5, "Animasyonlar: " .. (UI.noanim and "KAPALI" or "AÇIK"), function(b)
 	dirty = true
 end, "animasyon")
 btn(P5, "Yenilikler", function() showInfo(H.NOTES) end, "yenilikler surum notlari")
+btn(P5, H.splashText(), function(b)
+	UI.splashmode = ((UI.splashmode or 0) + 1) % 3
+	b.Text = H.splashText()
+	dirty = true
+end, "acilis ekrani")
+btn(P5, "Açılışı Önizle", function() H.splashShow(true) end, "acilis onizle")
 btn(P5, "Anti-Fling Testi", function() H.flingTest() end, "anti fling test")
 for _, m in ipairs({{"name", "ESP İsim"}, {"dist", "ESP Mesafe"}, {"hp", "ESP Can"}, {"hl", "ESP Vurgu"},
 	{"box", "ESP Kutu"}, {"tr", "ESP Çizgi"}, {"team", "ESP Takım Kontrolü"}}) do
@@ -5979,6 +6153,12 @@ H.m2ok, H.m2err = pcall(function()
 		end, 7, 32)
 		toggleRow(b1, "clock", 8, false)
 		pill(b1, "Yenilikler (v" .. H.VER .. ")", function() showInfo(H.NOTES) end, 9, 32)
+		pill(b1, H.splashText(), function(b)
+			UI.splashmode = ((UI.splashmode or 0) + 1) % 3
+			b.Text = H.splashText()
+			dirty = true
+		end, 10, 32)
+		pill(b1, "Açılışı Önizle", function() H.splashShow(true) end, 11, 32)
 
 		local _, b2 = card(p, "Bilgi", 0.5125, 0.4875, 0, 1)
 		label(b2, {
@@ -6183,6 +6363,7 @@ if H.startPlugins then H.startPlugins() end
 filter()
 if UI.seen ~= H.VER then
 	UI.seen = H.VER
-	task.delay(2, function() pcall(showInfo, H.NOTES) end)
+	task.delay(5, function() pcall(showInfo, H.NOTES) end)
+	task.delay(4, function() pcall(save) end)
 end
 dirty = false
