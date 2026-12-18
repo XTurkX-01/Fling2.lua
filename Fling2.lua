@@ -51,6 +51,12 @@ local CFG = {
 	spamWin   = 10,   -- spam süre penceresi (sn)
 	cHold     = 200,  -- Counterattack: void'de kalma süresi (ms)
 	cRetry    = 3,
+	flyAccel  = 0,    -- 0 = ivmelenme yok
+	flyRamp   = 0,    -- 0 = tam hıza anında çık
+	runSpeed  = 32,
+	sprintSpeed = 80,
+	glideFall = 20,   -- Süzül: bu düşme hızını geçmez
+	afkEvery  = 5,    -- AFK modu bildirim aralığı (dk)
 	carMass   = 120,  -- Anti-Araç Maks: bu kütleden ağır hareketli nesne etkisiz bırakılır    -- Counterattack: dönüş başarısızsa deneme sayısı
 }
 
@@ -60,6 +66,7 @@ local FLAGS = {
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
+	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -73,6 +80,7 @@ for _, k in ipairs(FLAGS) do S[k] = false end
 S.quickbar, S.toast, S.counterbtn = true, true, true
 S.v2btn, S.hud = true, true
 S.avatarwatch, S.clock = true, true
+S.kwalert, S.friendnote = true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -123,7 +131,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.3"
+H.VER = "3.4"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -154,6 +162,11 @@ function H.profSave() end
 function H.profLoad() end
 function H.profDel() end
 function H.flingTest() end
+function H.sfx() end
+function H.blockedWord() return false end
+H.INFO2 = {}
+H.STORE_URL = "https://raw.githubusercontent.com/XTurkX-01/Fling2.lua/main/plugins/index.json"
+H.dyn, H.stats, H.boxRef, H.graphs = {}, {}, {}, {}
 
 function H.read(file, attr)
 	local raw
@@ -187,8 +200,9 @@ end
 -- skipWin = true: pencere konumu/boyutu içe aktarılmaz
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
-		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string"}
-	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true}
+		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string",
+		routetp = "boolean", routeloop = "boolean", kw = "string", bw = "string", store = "string", spkey = "string"}
+	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
 		for k, v in pairs(data.CFG) do if CFG[k] ~= nil and type(v) == "number" then CFG[k] = v end end
@@ -1326,6 +1340,7 @@ pcall(function()
 		local src = m.TextSource
 		if not src or src.UserId == lp.UserId then return end
 		local hide = muted[src.UserId] ~= nil
+		if not hide and H.blockedWord(m.Text) then hide = true end
 		if not hide and S.antispam then
 			local e = spam[src.UserId]
 			local now = os.clock()
@@ -2352,6 +2367,8 @@ end)
 		end
 	end
 
+	H.libInstall = libInstall
+
 	local function heading(order, text)
 		local row = newRow(PLG)
 		row.LayoutOrder = order
@@ -2875,7 +2892,18 @@ addMod("fly", function(x)
 		if md.Magnitude > 0 and flatLook.Magnitude > 0.01 then
 			vy += look.Y * md:Dot(flatLook.Unit) * CFG.flySpeed
 		end
-		flyLV.VectorVelocity = md * CFG.flySpeed + Vector3.new(0, vy, 0)
+		local tv = md * CFG.flySpeed + Vector3.new(0, vy, 0)
+		if CFG.flyRamp > 0 then
+			if tv.Magnitude > 0.1 then H.flyR = math.min(1, (H.flyR or 0) + x.dt / CFG.flyRamp) else H.flyR = 0 end
+			tv = tv * (H.flyR * H.flyR)
+		end
+		if CFG.flyAccel > 0 then
+			H.flyCur = (H.flyCur or Vector3.zero):Lerp(tv, 1 - math.exp(-x.dt * CFG.flyAccel))
+			tv = H.flyCur
+		else
+			H.flyCur = tv
+		end
+		flyLV.VectorVelocity = tv
 		flyAO.CFrame = x.cam.CFrame
 	end
 end)
@@ -3362,7 +3390,8 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• Whitelist / Yoksay listesi, profil yöneticisi\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
 	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
-	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti"
+	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
+	.. "• v3.4: Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, denetleyici, Remote listesi, sohbet uyarısı, mağaza, ses"
 
 -- sayı/yazı kutusu içeren düğme (eklenti API ve Menü 1 için)
 function H.boxIn(b, default, width)
@@ -3793,6 +3822,7 @@ H.safe("anim", function()
 	H.bgAdd(main, false)
 
 	function H.popIn(f)
+		H.sfx("open")
 		if UI.noanim then return end
 		local sc = f:FindFirstChild("_AM_SC")
 		if not sc then
@@ -4031,6 +4061,777 @@ btn(P5, "Yoksayılanları Temizle", function() H.clearIG() toastHook("Yoksay lis
 
 -- Oyuncu sayfası (Menü 1): kısa bilgi
 
+------------------------------------------------------------
+-- v3.4 ARAÇLAR: widget, makro, rota, emote, sunucu, denetleyici, sohbet, mağaza, ses
+------------------------------------------------------------
+H.dyn, H.stats, H.boxRef, H.graphs = {}, {}, {}, {}
+H.INFO2 = {
+	glide = {"Süzül", "Düşerken yavaş in"},
+	afkmode = {"AFK Modu", "Yürüyüp zıplayarak atılmayı önler"},
+	inspect = {"Canlı Denetleyici", "Baktığın parçanın bilgisi"},
+	kwalert = {"Anahtar Kelime Uyarısı", "Adın yazılınca bildir"},
+	chatfilter = {"Sohbet Filtresi", "Yasaklı kelimeleri gizle"},
+	friendnote = {"Arkadaş Bildirimi", "Arkadaş girince/çıkınca haber ver"},
+	sfx = {"Ses Efektleri", "Açılış, kapanış ve bildirim sesi"},
+}
+H.ONCH = {}
+
+H.safe("araclar", function()
+	local function toast(m) toastHook(m) end
+	local function trim(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+	if type(UI.widgets) ~= "table" then UI.widgets = {} end
+	if type(UI.wpos) ~= "table" then UI.wpos = {} end
+	if type(UI.macros) ~= "table" then UI.macros = {} end
+	if type(UI.route) ~= "table" then UI.route = {} end
+	if type(UI.kw) ~= "string" then UI.kw = "" end
+	if type(UI.bw) ~= "string" then UI.bw = "" end
+	if type(UI.store) ~= "string" or UI.store == "" then UI.store = H.STORE_URL end
+	if type(UI.spkey) ~= "string" then UI.spkey = "G" end
+
+	function H.fmtTime(s)
+		s = math.floor(s)
+		return ("%d sa %02d dk %02d sn"):format(s // 3600, s % 3600 // 60, s % 60)
+	end
+
+	--------------------------------------------------------
+	-- Ses efektleri
+	--------------------------------------------------------
+	do
+		local SS = game:GetService("SoundService")
+		local IDS = {open = "rbxasset://sounds/snap.mp3", close = "rbxasset://sounds/snap.mp3", note = "rbxasset://sounds/electronicpingshort.wav"}
+		function H.sfx(kind)
+			if not S.sfx then return end
+			pcall(function()
+				local s = Instance.new("Sound")
+				s.SoundId = IDS[kind] or IDS.note
+				s.Volume = 0.35
+				s.PlaybackSpeed = (kind == "close") and 0.8 or 1
+				s.Parent = SS
+				s:Play()
+				task.delay(3, function() if s.Parent then s:Destroy() end end)
+			end)
+		end
+	end
+
+	--------------------------------------------------------
+	-- Hız modları, süzülme
+	--------------------------------------------------------
+	H.smode = 1
+	function H.speedText() return "Hız Modu: " .. ({"Yürü", "Koş", "Hızlı"})[H.smode] end
+	function H.cycleSpeed()
+		H.smode = (H.smode % 3) + 1
+		if H.smode == 1 then
+			T.speed(false)
+		else
+			CFG.walkSpeed = (H.smode == 2) and CFG.runSpeed or CFG.sprintSpeed
+			T.speed(true)
+		end
+		for _, fn in ipairs(H.stepRef) do pcall(fn) end
+		dirty = true
+		toast(H.speedText())
+		return H.speedText()
+	end
+	bind(UIS.InputBegan, function(i, gp)
+		if gp then return end
+		if i.UserInputType == Enum.UserInputType.Keyboard and i.KeyCode.Name == UI.spkey then H.cycleSpeed() end
+	end)
+	bind(RS.Heartbeat, function()
+		if not S.glide then return end
+		local r, h = root(), hum()
+		if r and h and h.FloorMaterial == Enum.Material.Air then
+			local v = r.AssemblyLinearVelocity
+			if v.Y < -CFG.glideFall then r.AssemblyLinearVelocity = Vector3.new(v.X, -CFG.glideFall, v.Z) end
+		end
+	end)
+
+	--------------------------------------------------------
+	-- Rota
+	--------------------------------------------------------
+	H.routeRun = false
+	function H.routeAdd()
+		local r = root()
+		if not r then toast("Karakter yok") return end
+		local p = r.Position
+		UI.route[#UI.route + 1] = {math.floor(p.X * 10) / 10, math.floor(p.Y * 10) / 10, math.floor(p.Z * 10) / 10}
+		dirty = true
+		toast("Rota noktası #" .. #UI.route)
+	end
+	function H.routeUndo() table.remove(UI.route) dirty = true toast("Son nokta silindi") end
+	function H.routeClear() UI.route = {} dirty = true toast("Rota temizlendi") end
+	function H.routeToggle()
+		if H.routeRun then
+			H.routeRun = false
+			H.routeTok = (H.routeTok or 0) + 1
+			toast("Rota durduruldu")
+			return
+		end
+		if #UI.route == 0 then toast("Rota boş: önce nokta ekle") return end
+		H.routeRun = true
+		H.routeTok = (H.routeTok or 0) + 1
+		local my = H.routeTok
+		task.spawn(function()
+			repeat
+				for _, p in ipairs(UI.route) do
+					if H.routeTok ~= my or not alive then break end
+					local r, h = root(), hum()
+					if not r or not h then break end
+					local v = Vector3.new(p[1], p[2], p[3])
+					if UI.routetp then
+						tpGrace = 1
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.CFrame = CFrame.new(v + Vector3.new(0, 3, 0))
+						task.wait(0.6)
+					else
+						h:MoveTo(v)
+						local t0 = os.clock()
+						while H.routeTok == my and alive and (r.Position - v).Magnitude > 4 and os.clock() - t0 < 10 do
+							task.wait(0.1)
+						end
+					end
+				end
+				task.wait(0.2)
+			until H.routeTok ~= my or not UI.routeloop or not alive
+			if H.routeTok == my then
+				H.routeRun = false
+				toast("Rota bitti")
+			end
+		end)
+	end
+
+	--------------------------------------------------------
+	-- Emote / animasyon
+	--------------------------------------------------------
+	H.EMOTES = {"wave", "point", "dance", "dance2", "dance3", "laugh", "cheer"}
+	H.emi = 1
+	function H.emoteText() return "Emote: " .. H.EMOTES[H.emi] end
+	function H.playEmote(name)
+		local h = hum()
+		if not h then toast("Karakter yok") return end
+		local ok, res = pcall(function() return h:PlayEmote(name or H.EMOTES[H.emi]) end)
+		if not ok or res == false then toast("Emote oynatılamadı (bu avatarda olmayabilir)") end
+	end
+	function H.stopAnims()
+		local h = hum()
+		local an = h and h:FindFirstChildOfClass("Animator")
+		if an then
+			for _, t in ipairs(an:GetPlayingAnimationTracks()) do pcall(function() t:Stop() end) end
+		end
+	end
+	function H.playAnim(id)
+		local n = tonumber(tostring(id):match("%d+"))
+		if not n then toast("Geçerli bir animasyon ID'si yaz") return end
+		local h = hum()
+		local an = h and h:FindFirstChildOfClass("Animator")
+		if not an then toast("Karakter yok") return end
+		local a = Instance.new("Animation")
+		a.AnimationId = "rbxassetid://" .. n
+		local ok, tr = pcall(function() return an:LoadAnimation(a) end)
+		if ok and tr then
+			tr.Looped = true
+			tr:Play()
+		else
+			toast("Animasyon yüklenemedi")
+		end
+	end
+
+	--------------------------------------------------------
+	-- Sunucu atlama, AFK, oyun bilgisi
+	--------------------------------------------------------
+	function H.hop(mode)
+		if H.hopping then return end
+		H.hopping = true
+		toast("Sunucu aranıyor…")
+		task.spawn(function()
+			local ok, res = pcall(function()
+				local url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&limit=100"):format(game.PlaceId, mode == "high" and "Desc" or "Asc")
+				local data = HttpService:JSONDecode(game:HttpGet(url))
+				local pick
+				for _, s in ipairs(data.data or {}) do
+					if s.id ~= game.JobId and s.playing and s.maxPlayers and s.playing < s.maxPlayers - 1 and (mode == "high" or s.playing >= 1) then
+						pick = s
+						break
+					end
+				end
+				if not pick then error("uygun sunucu yok") end
+				TS:TeleportToPlaceInstance(game.PlaceId, pick.id, lp)
+				return pick.playing
+			end)
+			H.hopping = false
+			if ok then toast("Sunucuya geçiliyor (" .. tostring(res) .. " oyuncu)") else toast("Sunucu atlama başarısız: " .. tostring(res)) end
+		end)
+	end
+
+	H.afkStart = 0
+	function H.afkText()
+		if H.afkStart == 0 then return "kapalı" end
+		local s = math.floor(os.clock() - H.afkStart)
+		return ("%d dk %02d sn"):format(s // 60, s % 60)
+	end
+	H.ONCH.afkmode = function(on) H.afkStart = on and os.clock() or 0 H.afkNote = nil end
+	task.spawn(function()
+		local nextMove = 0
+		while alive do
+			if S.afkmode then
+				local now = os.clock()
+				if H.afkStart == 0 then H.afkStart = now end
+				H.afkNote = H.afkNote or (now + math.max(1, CFG.afkEvery) * 60)
+				local h, r = hum(), root()
+				if h and r and now >= nextMove then
+					nextMove = now + 18 + math.random() * 8
+					pcall(function()
+						h:MoveTo(r.Position + Vector3.new(math.random() - 0.5, 0, math.random() - 0.5).Unit * 5)
+						h.Jump = true
+					end)
+				end
+				if now >= H.afkNote then
+					H.afkNote = now + math.max(1, CFG.afkEvery) * 60
+					toast("AFK süresi: " .. H.afkText())
+				end
+			end
+			task.wait(1)
+		end
+	end)
+
+	H.pingH = {}
+	task.spawn(function()
+		while alive do
+			H.pingH[#H.pingH + 1] = math.floor(lp:GetNetworkPing() * 1000)
+			if #H.pingH > 40 then table.remove(H.pingH, 1) end
+			task.wait(1)
+		end
+	end)
+	function H.spark()
+		local lv = " .:-=+*#%@"
+		local mx = 1
+		for _, v in ipairs(H.pingH) do mx = math.max(mx, v) end
+		local t = {}
+		for _, v in ipairs(H.pingH) do
+			local i = math.clamp(math.ceil(v / mx * 10), 1, 10)
+			t[#t + 1] = lv:sub(i, i)
+		end
+		return table.concat(t)
+	end
+	function H.gameInfo()
+		return ("PlaceId: %d\nJobId: %s\nSunucu yaşı: %s\nOyuncu: %d/%d\nPing: %d ms\nPing geçmişi: [%s]"):format(
+			game.PlaceId, game.JobId ~= "" and game.JobId or "(yerel)", H.fmtTime(workspace.DistributedGameTime),
+			#Players:GetPlayers(), Players.MaxPlayers, H.pingH[#H.pingH] or 0, H.spark())
+	end
+
+	--------------------------------------------------------
+	-- Nesne denetleyici + Remote listesi
+	--------------------------------------------------------
+	function H.aimPart()
+		local cam = workspace.CurrentCamera
+		if not cam then return end
+		local pos = UIS.MouseEnabled and UIS:GetMouseLocation() or (cam.ViewportSize / 2)
+		local ray = cam:ViewportPointToRay(pos.X, pos.Y)
+		local ps = RaycastParams.new()
+		ps.FilterType = Enum.RaycastFilterType.Exclude
+		ps.FilterDescendantsInstances = lp.Character and {lp.Character, gui} or {gui}
+		local res = workspace:Raycast(ray.Origin, ray.Direction * 1000, ps)
+		return res and res.Instance
+	end
+	function H.inspectText(p)
+		local owner = "-"
+		pcall(function()
+			local o = p:GetNetworkOwner()
+			owner = o and o.Name or "sunucu"
+		end)
+		return ("%s (%s)\nYol: %s\nBoyut: %.1f x %.1f x %.1f\nKütle: %.1f (grup %.1f)\nHız: %d\nAnchored: %s · CanCollide: %s\nMalzeme: %s · Ağ sahibi: %s"):format(
+			p.Name, p.ClassName, p:GetFullName(), p.Size.X, p.Size.Y, p.Size.Z, p.Mass, p.AssemblyMass,
+			math.floor(p.AssemblyLinearVelocity.Magnitude), tostring(p.Anchored), tostring(p.CanCollide), p.Material.Name, owner)
+	end
+	function H.inspectAim()
+		local p = H.aimPart()
+		if not p then toast("Nişanda parça yok") return end
+		showInfo(H.inspectText(p), p:GetFullName())
+	end
+	do
+		local f = Instance.new("Frame")
+		f.Position = UDim2.new(0, 8, 0, 40)
+		f.Size = UDim2.fromOffset(280, 92)
+		f.BackgroundTransparency = 0.3
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.Active = true
+		f.Parent = gui
+		corner(f, 8)
+		paint(function() f.BackgroundColor3 = COL.bg end)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Position = UDim2.fromOffset(6, 2)
+		l.Size = UDim2.new(1, -12, 1, -4)
+		l.TextColor3 = Color3.new(1, 1, 1)
+		l.Font = Enum.Font.Gotham
+		l.TextSize = 11
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextYAlignment = Enum.TextYAlignment.Top
+		l.TextWrapped = true
+		l.Text = ""
+		l.Parent = f
+		makeDrag(f, f)
+		task.spawn(function()
+			while alive do
+				f.Visible = S.inspect
+				if S.inspect then
+					local p = H.aimPart()
+					l.Text = p and H.inspectText(p) or "Nişanda parça yok"
+				end
+				task.wait(0.15)
+			end
+		end)
+	end
+	function H.listRemotes()
+		local out, ne, nf = {}, 0, 0
+		for _, root0 in ipairs({game:GetService("ReplicatedStorage"), workspace, game:GetService("ReplicatedFirst")}) do
+			for _, d in ipairs(root0:GetDescendants()) do
+				local c = d.ClassName
+				if c == "RemoteEvent" or c == "UnreliableRemoteEvent" then
+					ne += 1
+					out[#out + 1] = "[E] " .. d:GetFullName()
+				elseif c == "RemoteFunction" then
+					nf += 1
+					out[#out + 1] = "[F] " .. d:GetFullName()
+				end
+			end
+		end
+		local head = ("RemoteEvent: %d · RemoteFunction: %d"):format(ne, nf)
+		local full = head .. "\n" .. table.concat(out, "\n")
+		local short = {head}
+		for i = 1, math.min(#out, 9) do short[#short + 1] = out[i] end
+		if #out > 9 then short[#short + 1] = ("... +%d daha (Kopyala ile hepsi)"):format(#out - 9) end
+		showInfo(table.concat(short, "\n"), full)
+	end
+
+	--------------------------------------------------------
+	-- Sohbet: anahtar kelime + filtre, arkadaş bildirimi
+	--------------------------------------------------------
+	local function words(str)
+		local list = {}
+		for w in tostring(str):gmatch("[^,]+") do
+			w = trim(w)
+			if w ~= "" then list[#list + 1] = w:lower() end
+		end
+		return list
+	end
+	function H.blockedWord(text)
+		if not S.chatfilter then return false end
+		local low = tostring(text):lower()
+		for _, w in ipairs(words(UI.bw)) do
+			if low:find(w, 1, true) then return true end
+		end
+		return false
+	end
+	do
+		local lastMsg = {}
+		local function check(name, text, uid)
+			if not S.kwalert or uid == lp.UserId then return end
+			local key = tostring(uid) .. text
+			if lastMsg[key] and os.clock() - lastMsg[key] < 1 then return end
+			local list = words(UI.kw)
+			if #list == 0 then list = {lp.Name:lower(), lp.DisplayName:lower()} end
+			local low = text:lower()
+			for _, w in ipairs(list) do
+				if low:find(w, 1, true) then
+					lastMsg[key] = os.clock()
+					local msg = name .. ": " .. text:sub(1, 80)
+					pushLog("Anahtar kelime [" .. w .. "] " .. msg)
+					toast("[" .. w .. "] " .. msg)
+					return
+				end
+			end
+		end
+		pcall(function()
+			bind(TextChatService.MessageReceived, function(m)
+				local src = m.TextSource
+				if src then check(src.Name, m.Text, src.UserId) end
+			end)
+		end)
+		local function hook(p)
+			if p ~= lp then bind(p.Chatted, function(msg) check(p.Name, msg, p.UserId) end) end
+		end
+		for _, p in ipairs(Players:GetPlayers()) do hook(p) end
+		bind(Players.PlayerAdded, hook)
+	end
+	do
+		local function fr(p, joined)
+			if not S.friendnote or p == lp then return end
+			local ok, is = pcall(function() return lp:IsFriendsWith(p.UserId) end)
+			if ok and is then
+				local msg = (joined and "Arkadaşın geldi: " or "Arkadaşın ayrıldı: ") .. p.Name
+				pushLog(msg)
+				toast(msg)
+			end
+		end
+		bind(Players.PlayerAdded, function(p) task.spawn(fr, p, true) end)
+		bind(Players.PlayerRemoving, function(p) task.spawn(fr, p, false) end)
+	end
+
+	--------------------------------------------------------
+	-- Eklenti mağazası (GitHub'daki index.json)
+	--------------------------------------------------------
+	H.storeList, H.storeIdx = {}, 0
+	function H.storeText()
+		local e = H.storeList[H.storeIdx]
+		return e and ("Seçili: " .. e.name .. (e.ver and (" v" .. e.ver) or "")) or "Mağaza: önce yenile"
+	end
+	function H.storeRefresh()
+		toast("Mağaza yenileniyor…")
+		task.spawn(function()
+			local ok, res = pcall(function() return HttpService:JSONDecode(game:HttpGet(UI.store)) end)
+			if not ok or type(res) ~= "table" then toast("Mağaza açılamadı") return end
+			H.storeList = {}
+			for _, e in ipairs(res) do
+				if type(e) == "table" and type(e.name) == "string" and type(e.url) == "string" then H.storeList[#H.storeList + 1] = e end
+			end
+			H.storeIdx = (#H.storeList > 0) and 1 or 0
+			toast(#H.storeList .. " eklenti bulundu")
+		end)
+	end
+	function H.storeCycle()
+		if #H.storeList == 0 then return "Mağaza: önce yenile" end
+		H.storeIdx = (H.storeIdx % #H.storeList) + 1
+		return H.storeText()
+	end
+	function H.storeInfo()
+		local e = H.storeList[H.storeIdx]
+		if not e then toast("Önce mağazayı yenile") return end
+		showInfo(e.name .. (e.ver and (" v" .. e.ver) or "") .. "\n" .. tostring(e.desc or "") .. (e.note and ("\nSürüm notu: " .. e.note) or "") .. "\nKaynak: " .. e.url)
+	end
+	function H.storeInstall()
+		local e = H.storeList[H.storeIdx]
+		if not e then toast("Önce mağazayı yenile") return end
+		if e.url:sub(1, 34) ~= "https://raw.githubusercontent.com/" then toast("Güvenlik: sadece raw.githubusercontent.com adresleri") return end
+		task.spawn(function()
+			local ok, code = pcall(game.HttpGet, game, e.url)
+			if not ok or type(code) ~= "string" then toast("İndirilemedi") return end
+			if H.libInstall then H.libInstall(e.name, code) else toast("Eklenti sistemi hazır değil") end
+		end)
+	end
+
+	--------------------------------------------------------
+	-- Eylemler, widget'lar, makrolar
+	--------------------------------------------------------
+	H.ACT, H.ACTL = {}, {}
+	local function addAct(id, name, fn) H.ACT[id] = {name, fn} H.ACTL[#H.ACTL + 1] = id end
+	addAct("void", "Void", function() voidGo(true, "Kısayol: void") end)
+	addAct("void2", "Void v2", function() H.voidV2() end)
+	addAct("counter", "Counter", function() counterStart() end)
+	addAct("back", "Geri Dön", function() voidBack() end)
+	addAct("rejoin", "Rejoin", function() pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) end)
+	addAct("hoplow", "Boş Sunucu", function() H.hop("low") end)
+	addAct("hophigh", "Dolu Sunucu", function() H.hop("high") end)
+	addAct("speedmode", "Hız Modu", function() H.cycleSpeed() end)
+	addAct("route", "Rota", function() H.routeToggle() end)
+	addAct("emote", "Emote", function() H.playEmote() end)
+	addAct("inspect", "Denetle", function() H.inspectAim() end)
+	for k, nm in pairs({fly = "Fly", noclip = "Noclip", speed = "Hız", infjump = "Zıplama", glide = "Süzül", antifling = "Anti-Fling", antivoid = "Anti-Void", antibang = "Anti-Bang", esp = "ESP", afkmode = "AFK"}) do
+		addAct("t:" .. k, nm, function() if T[k] then T[k](not S[k]) end end)
+	end
+	table.sort(H.ACTL)
+
+	function H.actName(id)
+		if id:sub(1, 2) == "m:" then return "▶ " .. id:sub(3) end
+		return H.ACT[id] and H.ACT[id][1] or id
+	end
+	function H.actList()
+		local l = {}
+		for _, id in ipairs(H.ACTL) do l[#l + 1] = id end
+		local m = {}
+		for n in pairs(UI.macros) do m[#m + 1] = "m:" .. n end
+		table.sort(m)
+		for _, id in ipairs(m) do l[#l + 1] = id end
+		return l
+	end
+	function H.runAct(id)
+		if id:sub(1, 2) == "m:" then H.runMacro(id:sub(3))
+		elseif H.ACT[id] then pcall(H.ACT[id][2])
+		else toast("Eylem yok: " .. id) end
+	end
+
+	H.wsel = "void"
+	function H.widgetText() return "Eylem: " .. H.actName(H.wsel) end
+	function H.widgetCycle()
+		local l = H.actList()
+		local idx = 0
+		for i, id in ipairs(l) do if id == H.wsel then idx = i end end
+		H.wsel = l[(idx % #l) + 1]
+		return H.widgetText()
+	end
+	H.wframes = {}
+	function H.widgetsRebuild()
+		for _, f in pairs(H.wframes) do f:Destroy() end
+		H.wframes = {}
+		for i, id in ipairs(UI.widgets) do
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.fromOffset(84, 36)
+			local p = UI.wpos[id]
+			b.Position = (type(p) == "table" and #p == 4) and UDim2.new(p[1], p[2], p[3], p[4]) or UDim2.new(0, 12, 0.3, (i - 1) * 42)
+			b.Text = H.actName(id)
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 11
+			b.TextWrapped = true
+			b.TextColor3 = Color3.new(1, 1, 1)
+			b.AutoButtonColor = false
+			b.BorderSizePixel = 0
+			b.ZIndex = 5
+			b.Parent = gui
+			corner(b, 10)
+			paint(function() if b.Parent then b.BackgroundColor3 = COL.tabOn end end)
+			makeDrag(b, b, function() H.runAct(id) end)
+			H.wframes[id] = b
+		end
+	end
+	function H.widgetToggle()
+		local id = H.wsel
+		for i, v in ipairs(UI.widgets) do
+			if v == id then
+				table.remove(UI.widgets, i)
+				UI.wpos[id] = nil
+				H.widgetsRebuild()
+				dirty = true
+				toast("Widget kaldırıldı: " .. H.actName(id))
+				return
+			end
+		end
+		UI.widgets[#UI.widgets + 1] = id
+		H.widgetsRebuild()
+		dirty = true
+		toast("Widget eklendi: " .. H.actName(id))
+	end
+	function H.widgetClear()
+		UI.widgets, UI.wpos = {}, {}
+		H.widgetsRebuild()
+		dirty = true
+	end
+	task.spawn(function()
+		while alive do
+			for id, b in pairs(H.wframes) do
+				local p = b.Position
+				local old = UI.wpos[id]
+				if type(old) ~= "table" or old[1] ~= p.X.Scale or old[2] ~= p.X.Offset or old[3] ~= p.Y.Scale or old[4] ~= p.Y.Offset then
+					UI.wpos[id] = {p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset}
+					dirty = true
+				end
+			end
+			task.wait(1)
+		end
+	end)
+
+	H.mname, H.msteps = "", ""
+	function H.macroText() return "Makro seç: " .. (H.mname ~= "" and H.mname or "-") end
+	function H.macroCycle()
+		local n = {}
+		for k in pairs(UI.macros) do n[#n + 1] = k end
+		table.sort(n)
+		if #n == 0 then return H.macroText() end
+		local idx = 0
+		for i, v in ipairs(n) do if v == H.mname then idx = i end end
+		H.mname = n[(idx % #n) + 1]
+		H.msteps = UI.macros[H.mname]
+		H.refreshBoxes()
+		return H.macroText()
+	end
+	function H.macroSave()
+		local nm = trim(H.mname)
+		if nm == "" or trim(H.msteps) == "" then toast("Makro adı ve adımları yaz") return end
+		UI.macros[nm] = trim(H.msteps)
+		H.mname = nm
+		dirty = true
+		toast("Makro kaydedildi: " .. nm)
+	end
+	function H.macroDelete()
+		if UI.macros[H.mname] then
+			UI.macros[H.mname] = nil
+			toast("Makro silindi: " .. H.mname)
+			H.mname, H.msteps = "", ""
+			H.refreshBoxes()
+			dirty = true
+		end
+	end
+	function H.runMacro(name)
+		local text = UI.macros[name]
+		if not text then toast("Makro yok: " .. tostring(name)) return end
+		H.macroTok = (H.macroTok or 0) + 1
+		local my = H.macroTok
+		task.spawn(function()
+			toast("Makro: " .. name)
+			for tok in text:gmatch("[^,%s;]+") do
+				if H.macroTok ~= my or not alive then return end
+				local l = tok:lower()
+				local w = l:match("^w([%d%.]+)$") or l:match("^bekle([%d%.]+)$")
+				if w then
+					task.wait(math.clamp(tonumber(w) or 0, 0, 30))
+				elseif l:sub(1, 1) == "+" and T[l:sub(2)] then
+					T[l:sub(2)](true)
+				elseif l:sub(1, 1) == "-" and T[l:sub(2)] then
+					T[l:sub(2)](false)
+				elseif H.ACT[l] then
+					pcall(H.ACT[l][2])
+				elseif T[l] then
+					T[l](not S[l])
+				else
+					toast("Makro adım hatası: " .. tok)
+					return
+				end
+				task.wait(0.05)
+			end
+			if H.macroTok == my then toast("Makro bitti: " .. name) end
+		end)
+	end
+	function H.macroStop() H.macroTok = (H.macroTok or 0) + 1 toast("Makro durduruldu") end
+
+	function H.refreshBoxes() for _, f in ipairs(H.boxRef) do pcall(f) end end
+
+	-- ortak yenileme döngüsü (canlı yazılar, düğme metinleri, ping grafiği)
+	task.spawn(function()
+		while alive do
+			for _, e in ipairs(H.dyn) do
+				if e[1].Parent then pcall(function() e[1].Text = e[2]() end) end
+			end
+			for _, e in ipairs(H.stats) do
+				if e[1].Parent then
+					pcall(function()
+						local v = tostring(e[3]())
+						e[1].Text = e[2] and (e[2] .. ": " .. v) or v
+					end)
+				end
+			end
+			for _, f in ipairs(H.graphs) do pcall(f) end
+			task.wait(0.5)
+		end
+	end)
+
+	--------------------------------------------------------
+	-- Menü verisi (iki menü de buradan üretilir)
+	--------------------------------------------------------
+	H.TOOLS = {
+		{page = "Araçlar", cards = {
+			{title = "Hareket", rows = {
+				{"step", "Fly İvmelenme (0 = kapalı)", "flyAccel", 0, 20, 2},
+				{"step", "Fly Açılış Süresi (sn)", "flyRamp", 0, 3, 0.25},
+				{"btn", H.speedText, function() return H.cycleSpeed() end},
+				{"step", "Koş Hızı", "runSpeed", 20, 120, 4},
+				{"step", "Hızlı Hız", "sprintSpeed", 40, 200, 10},
+				{"tog", "glide"},
+				{"step", "Süzülme Düşüş Hızı", "glideFall", 5, 60, 5},
+				{"box", "Hız tuşu (örn G)", function() return UI.spkey end, function(t)
+					t = trim(t)
+					if t ~= "" and pcall(function() return Enum.KeyCode[t] end) and Enum.KeyCode[t] then
+						UI.spkey = t
+						dirty = true
+					else
+						toast("Geçersiz tuş adı")
+						H.refreshBoxes()
+					end
+				end},
+			}},
+			{title = "Rota", rows = {
+				{"stat", "Nokta sayısı", function() return #UI.route end},
+				{"btn", "Nokta Ekle (buraya)", function() H.routeAdd() end},
+				{"btn", "Son Noktayı Sil", function() H.routeUndo() end},
+				{"btn", "Rotayı Temizle", function() H.routeClear() end},
+				{"btn", function() return H.routeRun and "Rotayı Durdur" or "Rotayı Oynat" end, function() H.routeToggle() end},
+				{"btn", function() return "Mod: " .. (UI.routetp and "Işınlan" or "Yürü") end, function(b) UI.routetp = (not UI.routetp) or nil dirty = true end},
+				{"btn", function() return "Döngü: " .. (UI.routeloop and "açık" or "kapalı") end, function(b) UI.routeloop = (not UI.routeloop) or nil dirty = true end},
+			}},
+			{title = "Emote ve Animasyon", rows = {
+				{"btn", H.emoteText, function() H.emi = (H.emi % #H.EMOTES) + 1 return H.emoteText() end},
+				{"btn", "Emote Oynat", function() H.playEmote() end},
+				{"btn", "Animasyonu Durdur", function() H.stopAnims() end},
+				{"box", "Animasyon ID", function() return H.animId or "" end, function(t) H.animId = t end},
+				{"btn", "ID'li Animasyonu Oynat", function() H.playAnim(H.animId) end},
+			}},
+		}},
+		{page = "Oyun", cards = {
+			{title = "Widget ve Makro", rows = {
+				{"btn", H.widgetText, function() return H.widgetCycle() end},
+				{"btn", "Widget Ekle / Kaldır", function() H.widgetToggle() end},
+				{"btn", "Tüm Widget'ları Sil", function() H.widgetClear() end},
+				{"box", "Makro adı", function() return H.mname end, function(t) H.mname = t end},
+				{"box", "Adımlar: void, w0.5, +fly, back", function() return H.msteps end, function(t) H.msteps = t end},
+				{"btn", H.macroText, function() return H.macroCycle() end},
+				{"btn", "Makroyu Kaydet", function() H.macroSave() end},
+				{"btn", "Makroyu Çalıştır", function() H.runMacro(H.mname) end},
+				{"btn", "Durdur", function() H.macroStop() end},
+				{"btn", "Makroyu Sil", function() H.macroDelete() end},
+			}},
+			{title = "Sunucu ve Bilgi", rows = {
+				{"stat", "PlaceId", function() return game.PlaceId end},
+				{"stat", "Sunucu yaşı", function() return H.fmtTime(workspace.DistributedGameTime) end},
+				{"stat", "Oyuncu", function() return #Players:GetPlayers() .. "/" .. Players.MaxPlayers end},
+				{"stat", "Ping", function() return (H.pingH[#H.pingH] or 0) .. " ms" end},
+				{"graph"},
+				{"btn", "Bilgi Paneli", function() showInfo(H.gameInfo(), H.gameInfo()) end},
+				{"btn", "En Boş Sunucuya Geç", function() H.hop("low") end},
+				{"btn", "En Dolu Sunucuya Geç", function() H.hop("high") end},
+				{"tog", "afkmode"},
+				{"stat", "AFK süresi", function() return H.afkText() end},
+				{"step", "AFK bildirim aralığı (dk)", "afkEvery", 1, 30, 1},
+			}},
+			{title = "İzleme ve Mağaza", rows = {
+				{"tog", "inspect"},
+				{"btn", "Nişandakini Denetle", function() H.inspectAim() end},
+				{"btn", "Remote'ları Listele", function() H.listRemotes() end},
+				{"tog", "kwalert"},
+				{"box", "Anahtar kelimeler (virgülle)", function() return UI.kw end, function(t) UI.kw = t dirty = true end},
+				{"tog", "chatfilter"},
+				{"box", "Yasaklı kelimeler (virgülle)", function() return UI.bw end, function(t) UI.bw = t dirty = true end},
+				{"tog", "friendnote"},
+				{"tog", "sfx"},
+				{"btn", "Mağazayı Yenile", function() H.storeRefresh() end},
+				{"btn", H.storeText, function() return H.storeCycle() end},
+				{"btn", "Eklenti Bilgisi", function() H.storeInfo() end},
+				{"btn", "Eklentiyi Yükle", function() H.storeInstall() end},
+				{"box", "Mağaza adresi (index.json)", function() return UI.store end, function(t) UI.store = trim(t) dirty = true end},
+			}},
+		}},
+	}
+
+	-- Menü 1 sayfaları
+	for _, pg in ipairs(H.TOOLS) do
+		local page = newPage(pg.page, "grid")
+		for _, cd in ipairs(pg.cards) do
+			section(page, cd.title)
+			for _, row in ipairs(cd.rows) do
+				local k = row[1]
+				if k == "btn" then
+					local t = row[2]
+					local b = btn(page, type(t) == "function" and t() or t, function(bb)
+						local r = row[3](bb)
+						if type(r) == "string" then bb.Text = r end
+					end, type(t) == "string" and t or cd.title)
+					if type(t) == "function" then H.dyn[#H.dyn + 1] = {b, t} end
+				elseif k == "tog" then
+					tog(page, H.INFO2[row[2]][1], row[2], H.ONCH[row[2]])
+				elseif k == "step" then
+					stepBtn(page, row[2], row[3], row[4], row[5], row[6])
+				elseif k == "stat" then
+					local b = btn(page, row[2] .. ": -", nil, row[2])
+					H.stats[#H.stats + 1] = {b, row[2], row[3]}
+				elseif k == "box" then
+					local b = btn(page, row[2], nil, row[2])
+					b.TextXAlignment = Enum.TextXAlignment.Left
+					b.TextSize = 12
+					local tb = H.boxIn(b, row[3](), 0.45)
+					bind(tb.FocusLost, function() row[4](tb.Text) end)
+					H.boxRef[#H.boxRef + 1] = function() tb.Text = tostring(row[3]()) end
+				end
+			end
+		end
+	end
+	if tabs["Eklenti"] then tabs["Eklenti"].LayoutOrder = 9999 end
+
+	H.widgetsRebuild()
+
+	-- bildirimlere ses
+	local oldToast = toastHook
+	toastHook = function(msg)
+		H.sfx("note")
+		oldToast(msg)
+	end
+end)
+
 H.m2ok, H.m2err = pcall(function()
 	local TweenService = game:GetService("TweenService")
 	local WHITE = Color3.new(1, 1, 1)
@@ -4086,6 +4887,7 @@ H.m2ok, H.m2err = pcall(function()
 		clock = {"Saat", "Sağ üstte tarih ve saat"},
 	}
 	H.INFO = INFO
+	for k, v in pairs(H.INFO2 or {}) do INFO[k] = v end
 	local CATS = {
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -4123,6 +4925,7 @@ H.m2ok, H.m2err = pcall(function()
 			if e[1].Parent then pcall(e[2]) else table.remove(M.themed, i) end
 		end
 		if M.sync then M.sync() end
+		if M.show and M.page then pcall(M.show, M.page) end
 	end)
 
 	function M.sync()
@@ -4180,6 +4983,8 @@ H.m2ok, H.m2err = pcall(function()
 			Position = UDim2.fromOffset(12, 8), Size = UDim2.new(1, -24, 0, 18),
 			Text = title, Font = Enum.Font.GothamBold, TextSize = 14,
 		})
+		local ul = mk("Frame", {Position = UDim2.fromOffset(12, 27), Size = UDim2.fromOffset(26, 2), BorderSizePixel = 0}, f)
+		themed(ul, function() ul.BackgroundColor3 = COL.accent end)
 		local body = mk("ScrollingFrame", {
 			BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(8, 32),
 			Size = UDim2.new(1, -16, 1, -40), CanvasSize = UDim2.new(),
@@ -4190,6 +4995,11 @@ H.m2ok, H.m2err = pcall(function()
 		return f, body, t
 	end
 
+	local function hover(b)
+		bind(b.MouseEnter, function() TweenService:Create(b, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(58, 58, 72)}):Play() end)
+		bind(b.MouseLeave, function() TweenService:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = FIELD}):Play() end)
+	end
+
 	local function pill(parent, text, cb, order, h)
 		local b = mk("TextButton", {
 			Size = UDim2.new(1, -4, 0, h or 34), BackgroundColor3 = FIELD, BorderSizePixel = 0,
@@ -4197,6 +5007,7 @@ H.m2ok, H.m2err = pcall(function()
 			TextWrapped = true, LayoutOrder = order or 0,
 		}, parent)
 		corner(b, 10)
+		hover(b)
 		if cb then bind(b.Activated, function() cb(b) end) end
 		return b
 	end
@@ -4210,6 +5021,7 @@ H.m2ok, H.m2err = pcall(function()
 				Font = Enum.Font.GothamMedium, TextSize = 12, TextWrapped = true,
 			}, r)
 			corner(b, 10)
+			hover(b)
 			bind(b.Activated, function() f(b) end)
 			return b
 		end
@@ -4348,7 +5160,7 @@ H.m2ok, H.m2err = pcall(function()
 		Font = Enum.Font.GothamBold, TextSize = 15,
 	})
 	local sub = label(root2, {
-		Position = UDim2.fromOffset(14, 22), Size = UDim2.fromOffset(96, 14), Text = "by rip",
+		Position = UDim2.fromOffset(14, 22), Size = UDim2.fromOffset(130, 14), Text = "by rip · v" .. H.VER,
 		Font = Enum.Font.GothamMedium, TextSize = 11,
 	})
 	themed(sub, function() sub.TextColor3 = COL.accent end)
@@ -4384,7 +5196,7 @@ H.m2ok, H.m2err = pcall(function()
 	}, dock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
@@ -4392,6 +5204,7 @@ H.m2ok, H.m2err = pcall(function()
 		for n, b in pairs(tabs2) do
 			local on = (n == name)
 			b.BackgroundTransparency = on and 0 or 1
+			b.BackgroundColor3 = on and COL.accent or WHITE
 			b.TextColor3 = on and DARK or Color3.fromRGB(200, 200, 210)
 		end
 		search2.PlaceholderText = (name == "Oyuncu") and "Oyuncu ara…" or "Anahtar ara…"
@@ -4410,7 +5223,7 @@ H.m2ok, H.m2err = pcall(function()
 			Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = WHITE, LayoutOrder = i,
 		}, dock)
 		corner(b, 16)
-		mk("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14)}, b)
+		mk("UIPadding", {PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9)}, b)
 		tabs2[n] = b
 		bind(b.Activated, function() M.show(n) end)
 		newPage(n)
@@ -4431,7 +5244,7 @@ H.m2ok, H.m2err = pcall(function()
 		local show = not root2.Visible
 		root2.Visible = show
 		open2.Visible = not show
-		if show then H.popIn(root2) end
+		if show then H.popIn(root2) else H.sfx("close") end
 	end
 	makeDrag(open2, open2, toggle2)
 
@@ -4451,7 +5264,7 @@ H.m2ok, H.m2err = pcall(function()
 			local show = not main.Visible
 			main.Visible = show
 			openB.Visible = not show
-			if show then H.popIn(main) end
+			if show then H.popIn(main) else H.sfx("close") end
 		end
 	end
 
@@ -4485,11 +5298,14 @@ H.m2ok, H.m2err = pcall(function()
 
 		local _, b5 = card(p, "Sunucu", 0.675, 0.325, 0.57, 0.43)
 		M.vPl = statRow(b5, "Oyuncu", 1)
+		M.vAge = statRow(b5, "Sunucu Yaşı", 2)
+		H.stats[#H.stats + 1] = {M.vAge, nil, function() return H.fmtTime(workspace.DistributedGameTime) end}
 		pillRow(b5, "Rejoin", function()
 			if not pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) then warn("Rejoin başarısız") end
 		end, "Server Hop", function()
 			if not pcall(function() TS:Teleport(game.PlaceId, lp) end) then warn("Server Hop başarısız") end
-		end, 2)
+		end, 3)
+		pillRow(b5, "Boş Sunucu", function() H.hop("low") end, "Dolu Sunucu", function() H.hop("high") end, 4)
 	end
 
 	function M.rebuildQuick()
@@ -4520,6 +5336,11 @@ H.m2ok, H.m2err = pcall(function()
 		stepRow(bl, "Fly Hızı", "flySpeed", 20, 200, 20, 1)
 		stepRow(bl, "Yürüme Hızı", "walkSpeed", 30, 150, 20, 2)
 		stepRow(bl, "Araç Kütle Sınırı", "carMass", 20, 400, 20, 3)
+		stepRow(bl, "Fling Hız Eşiği", "flingLin", 60, 300, 20, 4)
+		stepRow(bl, "Işınlanma Mesafesi", "tpDist", 20, 200, 20, 5)
+		stepRow(bl, "Araç Yarıçapı", "carRadius", 20, 100, 5, 6)
+		stepRow(bl, "Araç Hız Eşiği", "carSpeed", 40, 200, 10, 7)
+		stepRow(bl, "Dönme Eşiği", "carSpin", 40, 200, 10, 8)
 
 		local _, br = card(p, "Anahtarlar", 0.3125, 0.6875, 0, 1)
 		local chipFrame = mk("Frame", {Size = UDim2.new(1, -4, 0, 28), BackgroundTransparency = 1, LayoutOrder = 0}, br)
@@ -4613,6 +5434,7 @@ H.m2ok, H.m2err = pcall(function()
 				Font = Enum.Font.GothamMedium, TextSize = 12, TextWrapped = true, LayoutOrder = order,
 			}, grid)
 			corner(b, 10)
+			hover(b)
 			bind(b.Activated, function() cb(b) end)
 			return b
 		end
@@ -4788,6 +5610,70 @@ H.m2ok, H.m2err = pcall(function()
 		pillRow(b2, "WL Temizle", function() UI.wl = {} dirty = true end, "Yoksay Temizle", function() H.clearIG() end, 6)
 		toggleRow(b2, "clock", 7, false)
 		toggleRow(b2, "avatarwatch", 8, false)
+	end
+
+	------------------------------------------------------------
+	-- SAYFALAR: ARAÇLAR / OYUN (H.TOOLS verisinden üretilir)
+	------------------------------------------------------------
+	for _, pg in ipairs(H.TOOLS or {}) do
+		local page = pages2[pg.page]
+		if page then
+			local n = #pg.cards
+			local gap = 0.0125
+			local w = (1 - gap * (n - 1)) / n
+			for ci, cd in ipairs(pg.cards) do
+				local _, body = card(page, cd.title, (ci - 1) * (w + gap), w, 0, 1)
+				for ri, row in ipairs(cd.rows) do
+					local k = row[1]
+					if k == "btn" then
+						local t = row[2]
+						local pb = pill(body, type(t) == "function" and t() or t, function(bb)
+							local r = row[3](bb)
+							if type(r) == "string" then bb.Text = r end
+						end, ri, 30)
+						if type(t) == "function" then H.dyn[#H.dyn + 1] = {pb, t} end
+					elseif k == "tog" then
+						toggleRow(body, row[2], ri, false)
+					elseif k == "step" then
+						stepRow(body, row[2], row[3], row[4], row[5], row[6], ri)
+					elseif k == "stat" then
+						local l = statRow(body, row[2], ri)
+						H.stats[#H.stats + 1] = {l, nil, row[3]}
+					elseif k == "box" then
+						local tb = mk("TextBox", {
+							Size = UDim2.new(1, -4, 0, 30), BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false,
+							PlaceholderText = row[2], PlaceholderColor3 = GRAY, Text = tostring(row[3]()), TextColor3 = WHITE,
+							Font = Enum.Font.Gotham, TextSize = 12, LayoutOrder = ri,
+						}, body)
+						corner(tb, 10)
+						bind(tb.FocusLost, function() row[4](tb.Text) end)
+						H.boxRef[#H.boxRef + 1] = function() tb.Text = tostring(row[3]()) end
+					elseif k == "graph" then
+						local gf = mk("Frame", {Size = UDim2.new(1, -4, 0, 40), BackgroundColor3 = FIELD, BorderSizePixel = 0, LayoutOrder = ri}, body)
+						corner(gf, 8)
+						local bars = {}
+						for i = 1, 40 do
+							local bar = mk("Frame", {
+								AnchorPoint = Vector2.new(0, 1), Position = UDim2.new((i - 1) / 40, 1, 1, -3),
+								Size = UDim2.new(1 / 40, -1, 0, 2), BorderSizePixel = 0,
+							}, gf)
+							themed(bar, function() bar.BackgroundColor3 = COL.accent end)
+							bars[i] = bar
+						end
+						H.graphs[#H.graphs + 1] = function()
+							if not gf.Parent then return end
+							local mx = 1
+							for _, v in ipairs(H.pingH) do mx = math.max(mx, v) end
+							local off = 40 - #H.pingH
+							for i = 1, 40 do
+								local v = H.pingH[i - off]
+								bars[i].Size = UDim2.new(1 / 40, -1, 0, v and math.max(2, v / mx * 32) or 2)
+							end
+						end
+					end
+				end
+			end
+		end
 	end
 
 	------------------------------------------------------------

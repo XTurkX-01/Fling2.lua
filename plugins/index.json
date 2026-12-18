@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Koordinat Kaydı",
+    "ver": "1.1",
+    "desc": "Konumunu kaydeder, son kayda ışınlar. 'Koordinat' sekmesi eklenir.",
+    "note": "Çoklu kayıt, son konuma git, konumu göster.",
+    "url": "https://raw.githubusercontent.com/XTurkX-01/Fling2.lua/main/plugins/koordinat.lua"
+  },
+  {
+    "name": "Hız Ölçer",
+    "ver": "1.0",
+    "desc": "Anlık ve zirve hızını gösterir. 'Hız Ölçer' sekmesi eklenir.",
+    "note": "İlk sürüm: anlık hız ve zirve.",
+    "url": "https://raw.githubusercontent.com/XTurkX-01/Fling2.lua/main/plugins/hizolcer.lua"
+  },
+  {
+    "name": "Oyuncu Takibi",
+    "ver": "1.0",
+    "desc": "Listeden hedef oyuncu seçer (her basışta sıradaki), ESP koyar, yanına ışınlar. 'Takip' sekmesi eklenir.",
+    "note": "İlk sürüm: hedef seç, ESP, yanına git.",
+    "url": "https://raw.githubusercontent.com/XTurkX-01/Fling2.lua/main/plugins/takip.lua"
+  }
+]
