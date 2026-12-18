@@ -56,6 +56,7 @@ local CFG = {
 	runSpeed  = 32,
 	sprintSpeed = 80,
 	glideFall = 20,   -- Süzül: bu düşme hızını geçmez
+	parrotDelay = 2,  -- Parrot: taklit mesajından önce bekleme (sn)
 	afkEvery  = 5,    -- AFK modu bildirim aralığı (dk)
 	carMass   = 120,  -- Anti-Araç Maks: bu kütleden ağır hareketli nesne etkisiz bırakılır    -- Counterattack: dönüş başarısızsa deneme sayısı
 }
@@ -66,21 +67,21 @@ local FLAGS = {
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
-	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx",
+	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam", "anticarmax",
 }
-local NOSAVE = {fly = true, voidhold = true} -- kaydedilmeyen anahtarlar
+local NOSAVE = {fly = true, voidhold = true, parrot = true} -- kaydedilmeyen anahtarlar
 
 local S = {}
 for _, k in ipairs(FLAGS) do S[k] = false end
 S.quickbar, S.toast, S.counterbtn = true, true, true
 S.v2btn, S.hud = true, true
 S.avatarwatch, S.clock = true, true
-S.kwalert, S.friendnote = true, true
+S.kwalert, S.friendnote, S.targetlog = true, true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -131,7 +132,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.4"
+H.VER = "3.5"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -201,7 +202,7 @@ end
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string",
-		routetp = "boolean", routeloop = "boolean", kw = "string", bw = "string", store = "string", spkey = "string"}
+		routetp = "boolean", routeloop = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
@@ -3391,6 +3392,7 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
 	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
 	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
+	.. "• v3.5: Target (seçilen kişinin sohbet kaydı + anahtar kelime sayımı) ve Parrot (yazdığını taklit) sekmeleri\n"
 	.. "• v3.4: Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, denetleyici, Remote listesi, sohbet uyarısı, mağaza, ses"
 
 -- sayı/yazı kutusu içeren düğme (eklenti API ve Menü 1 için)
@@ -4085,6 +4087,7 @@ H.safe("araclar", function()
 	if type(UI.route) ~= "table" then UI.route = {} end
 	if type(UI.kw) ~= "string" then UI.kw = "" end
 	if type(UI.bw) ~= "string" then UI.bw = "" end
+	if type(UI.tkw) ~= "string" then UI.tkw = "" end
 	if type(UI.store) ~= "string" or UI.store == "" then UI.store = H.STORE_URL end
 	if type(UI.spkey) ~= "string" then UI.spkey = "G" end
 
@@ -4425,6 +4428,7 @@ H.safe("araclar", function()
 	do
 		local lastMsg = {}
 		local function check(name, text, uid)
+			if H.onChat then pcall(H.onChat, name, text, uid) end
 			if not S.kwalert or uid == lp.UserId then return end
 			local key = tostring(uid) .. text
 			if lastMsg[key] and os.clock() - lastMsg[key] < 1 then return end
@@ -4788,6 +4792,207 @@ H.safe("araclar", function()
 		}},
 	}
 
+	--------------------------------------------------------
+	-- TARGET (seçilen kişinin sohbetini kaydet) + PARROT (yazdığını sen de yaz)
+	--------------------------------------------------------
+	H.safe("target", function()
+		H.INFO2.targetlog = {"Target Sohbet Kaydı", "Hedefin yazdıklarını kaydet"}
+		H.INFO2.parrot = {"Parrot Modu", "Seçilen kişinin yazdığını sen de yaz"}
+		H.tlog, H.kcount, H.tmsgs, H.psent = {}, {}, 0, 0
+
+		function H.others()
+			local l = {}
+			for _, p in ipairs(Players:GetPlayers()) do if p ~= lp then l[#l + 1] = p end end
+			table.sort(l, function(a, b) return a.Name < b.Name end)
+			return l
+		end
+		function H.selOf(which)
+			local id = (which == "t") and H.tgtId or H.ptgtId
+			return id and Players:GetPlayerByUserId(id) or nil
+		end
+		function H.selName(which)
+			return (which == "t") and H.tgtName or H.ptgtName
+		end
+		function H.selSet(which, p)
+			if which == "t" then
+				H.tgtId, H.tgtName = p.UserId, p.Name
+				H.tlog, H.tmsgs = {}, 0
+			else
+				H.ptgtId, H.ptgtName = p.UserId, p.Name
+			end
+			toast((which == "t" and "Target: " or "Parrot hedefi: ") .. p.Name)
+		end
+		function H.selText(which)
+			return (which == "t" and "Target: " or "Parrot: ") .. (H.selName(which) or "seç")
+		end
+		function H.selCycle(which)
+			local l = H.others()
+			if #l == 0 then toast("Başka oyuncu yok") return H.selText(which) end
+			local cur = (which == "t") and H.tgtId or H.ptgtId
+			local idx = 0
+			for i, p in ipairs(l) do if p.UserId == cur then idx = i end end
+			H.selSet(which, l[(idx % #l) + 1])
+			return H.selText(which)
+		end
+
+		-- hedef sohbeti
+		local function addLog(text)
+			H.tlog[#H.tlog + 1] = {os.date("%H:%M:%S"), text}
+			if #H.tlog > 1000 then table.remove(H.tlog, 1) end
+		end
+		function H.kwCounts()
+			local out, parts = {}, {}
+			for _, w in ipairs(words(UI.tkw)) do
+				local n = 0
+				for _, e in ipairs(H.tlog) do
+					local low, i = e[2]:lower(), 1
+					while true do
+						local a, b = low:find(w, i, true)
+						if not a then break end
+						n += 1
+						i = b + 1
+					end
+				end
+				out[w] = n
+				parts[#parts + 1] = w .. ":" .. n
+			end
+			return out, table.concat(parts, ", ")
+		end
+		function H.tlogShow()
+			if #H.tlog == 0 then toast("Kayıt boş") return end
+			local lines = {"Target: " .. tostring(H.tgtName) .. " · " .. #H.tlog .. " mesaj"}
+			for i = math.max(1, #H.tlog - 9), #H.tlog do lines[#lines + 1] = "[" .. H.tlog[i][1] .. "] " .. H.tlog[i][2]:sub(1, 60) end
+			local full = {}
+			for _, e in ipairs(H.tlog) do full[#full + 1] = "[" .. e[1] .. "] " .. e[2] end
+			showInfo(table.concat(lines, "\n"), table.concat(full, "\n"))
+		end
+
+		local seen, seenN = {}, 0
+		function H.onChat(name, text, uid)
+			local key = uid .. "|" .. text
+			local now = os.clock()
+			if seen[key] and now - seen[key] < 1.2 then return end
+			seen[key] = now
+			seenN += 1
+			if seenN > 300 then seen, seenN = {}, 0 end
+			if S.targetlog and H.tgtId == uid then
+				H.tmsgs += 1
+				addLog(text)
+			end
+			if S.parrot and H.ptgtId == uid and uid ~= lp.UserId then H.parrotSay(text) end
+		end
+
+		-- sohbete yaz
+		function H.say(text)
+			local ok = pcall(function()
+				local ch = TextChatService.TextChannels:FindFirstChild("RBXGeneral")
+				if not ch then error("klasik sohbet") end
+				ch:SendAsync(text)
+			end)
+			if ok then return true end
+			return (pcall(function()
+				game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest:FireServer(text, "All")
+			end))
+		end
+		function H.parrotSay(text)
+			text = tostring(text)
+			if #text == 0 or #text > 200 then return end
+			local c = text:sub(1, 1)
+			if c == "/" or c == ":" or c == ";" then return end -- komutları taklit etme
+			if H.blockedWord(text) then return end
+			H.pq = text -- bekleyen en yeni mesaj
+			H.plast = text
+			if H.pbusy then return end
+			H.pbusy = true
+			task.spawn(function()
+				while H.pq and alive and S.parrot do
+					local t = H.pq
+					H.pq = nil
+					task.wait(math.max(1, CFG.parrotDelay))
+					if not S.parrot then break end
+					if H.say(t) then H.psent += 1 end
+				end
+				H.pbusy = false
+			end)
+		end
+		H.ONCH.parrot = function(on)
+			if on and not H.ptgtId then
+				toast("Önce Parrot için bir oyuncu seç")
+				task.defer(function() if T.parrot then T.parrot(false) end end)
+			end
+			if not on then H.pq = nil end
+		end
+		bind(Players.PlayerRemoving, function(p)
+			if S.parrot and p.UserId == H.ptgtId then
+				T.parrot(false)
+				toast("Parrot kapandı: " .. p.Name .. " ayrıldı")
+			end
+			if p.UserId == H.tgtId and S.targetlog then addLog("(oyundan çıktı)") end
+		end)
+		bind(Players.PlayerAdded, function(p)
+			if p.UserId == H.tgtId and S.targetlog then addLog("(oyuna girdi)") end
+		end)
+
+		local function trunc(s, n) s = tostring(s) return #s > n and (s:sub(1, n) .. "…") or s end
+		table.insert(H.TOOLS, {page = "Target", cards = {
+			{title = "Hedef", rows = {
+				{"plist", "t"},
+				{"stat", "Hedef", function() return H.tgtName or "-" end},
+				{"stat", "Yazılan mesaj", function() return H.tmsgs end},
+				{"tog", "targetlog"},
+				{"btn", "Hedefe Git", function()
+					local p = H.selOf("t")
+					local tr = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+					local r = root()
+					if tr and r then tpGrace = 0.5 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = tr.CFrame * CFrame.new(0, 0, 4) else toast("Hedef bulunamadı") end
+				end},
+				{"btn", "Hedefe ESP Aç/Kapat", function()
+					local p = H.selOf("t")
+					if p then H.espSel[p] = (not H.espSel[p]) or nil toast("ESP: " .. (H.espSel[p] and "açık" or "kapalı")) else toast("Hedef yok") end
+				end},
+			}},
+			{title = "Anahtar Kelime", rows = {
+				{"box", "Kelimeler (virgülle)", function() return UI.tkw end, function(t) UI.tkw = t dirty = true end},
+				{"stat", "Sayımlar", function() local _, s = H.kwCounts() return trunc(s ~= "" and s or "-", 22) end},
+				{"btn", "Sayımları Göster", function()
+					local _, s = H.kwCounts()
+					showInfo("Target: " .. tostring(H.tgtName) .. "\nAnahtar kelime sayıları:\n" .. (s ~= "" and s:gsub(", ", "\n") or "kelime girilmedi"))
+				end},
+				{"btn", "Sayaçları ve Kaydı Sıfırla", function() H.tlog, H.tmsgs = {}, 0 toast("Kayıt temizlendi") end},
+			}},
+			{title = "Sohbet Kaydı", rows = {
+				{"stat", "Kayıt sayısı", function() return #H.tlog end},
+				{"btn", "Son 10 Mesajı Göster", function() H.tlogShow() end},
+				{"btn", "Tüm Kaydı Kopyala", function()
+					if #H.tlog == 0 then toast("Kayıt boş") return end
+					local full = {}
+					for _, e in ipairs(H.tlog) do full[#full + 1] = "[" .. e[1] .. "] " .. e[2] end
+					if typeof(setclipboard) == "function" then pcall(setclipboard, table.concat(full, "\n")) toast("Kopyalandı") else toast("Bu ortamda panoya kopyalama yok") end
+				end},
+			}},
+		}})
+		table.insert(H.TOOLS, {page = "Parrot", cards = {
+			{title = "Parrot Modu", rows = {
+				{"tog", "parrot"},
+				{"plist", "p"},
+				{"stat", "Taklit edilen", function() return H.ptgtName or "-" end},
+				{"stat", "Gönderilen", function() return H.psent end},
+				{"stat", "Son duyulan", function() return trunc(H.plast or "-", 20) end},
+				{"step", "Gecikme (sn)", "parrotDelay", 1, 10, 1},
+				{"btn", "Target'ı Parrot Hedefi Yap", function()
+					local p = H.selOf("t")
+					if p then H.selSet("p", p) else toast("Önce Target seç") end
+				end},
+				{"btn", "Parrot'u Durdur", function() if T.parrot then T.parrot(false) end end},
+			}},
+			{title = "Nasıl Çalışır", rows = {
+				{"btn", "Bilgi", function()
+					showInfo("Parrot: seçtiğin kişi sohbete bir şey yazınca, gecikme süresi sonra aynısı senin adınla yazılır.\nKomutlar (/ : ;) ve yasaklı kelimeler taklit edilmez. Hedef çıkarsa kapanır.")
+				end},
+			}},
+		}})
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -4809,6 +5014,10 @@ H.safe("araclar", function()
 				elseif k == "stat" then
 					local b = btn(page, row[2] .. ": -", nil, row[2])
 					H.stats[#H.stats + 1] = {b, row[2], row[3]}
+				elseif k == "plist" then
+					local which = row[2]
+					local b = btn(page, H.selText(which), function(bb) bb.Text = H.selCycle(which) end, "hedef oyuncu sec")
+					H.dyn[#H.dyn + 1] = {b, function() return H.selText(which) end}
 				elseif k == "box" then
 					local b = btn(page, row[2], nil, row[2])
 					b.TextXAlignment = Enum.TextXAlignment.Left
@@ -5196,7 +5405,7 @@ H.m2ok, H.m2err = pcall(function()
 	}, dock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
@@ -5220,10 +5429,10 @@ H.m2ok, H.m2err = pcall(function()
 		local b = mk("TextButton", {
 			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), BackgroundColor3 = WHITE,
 			BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = n,
-			Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = WHITE, LayoutOrder = i,
+			Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, LayoutOrder = i,
 		}, dock)
 		corner(b, 16)
-		mk("UIPadding", {PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9)}, b)
+		mk("UIPadding", {PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)}, b)
 		tabs2[n] = b
 		bind(b.Activated, function() M.show(n) end)
 		newPage(n)
@@ -5639,6 +5848,39 @@ H.m2ok, H.m2err = pcall(function()
 					elseif k == "stat" then
 						local l = statRow(body, row[2], ri)
 						H.stats[#H.stats + 1] = {l, nil, row[3]}
+					elseif k == "plist" then
+						local which = row[2]
+						local open = false
+						local cont = mk("Frame", {Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = ri}, body)
+						mk("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, cont)
+						local hb = pill(cont, "", nil, 0, 30)
+						local lf = mk("Frame", {Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 1, Visible = false}, cont)
+						mk("UIListLayout", {Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder}, lf)
+						local function htext() return H.selText(which) .. (open and "  [-]" or "  [+]") end
+						local function rebuild()
+							for _, c in ipairs(lf:GetChildren()) do
+								if c:IsA("TextButton") then c:Destroy() end
+							end
+							local sel = H.selOf(which)
+							for i, p in ipairs(H.others()) do
+								pill(lf, (sel == p and "> " or "") .. p.DisplayName .. " (@" .. p.Name .. ")", function()
+									H.selSet(which, p)
+									open = false
+									lf.Visible = false
+									hb.Text = htext()
+								end, i, 26)
+							end
+						end
+						hb.Text = htext()
+						bind(hb.Activated, function()
+							open = not open
+							lf.Visible = open
+							if open then rebuild() end
+							hb.Text = htext()
+						end)
+						bind(Players.PlayerAdded, function() if open then rebuild() end end)
+						bind(Players.PlayerRemoving, function() if open then task.defer(rebuild) end end)
+						H.dyn[#H.dyn + 1] = {hb, htext}
 					elseif k == "box" then
 						local tb = mk("TextBox", {
 							Size = UDim2.new(1, -4, 0, 30), BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false,
