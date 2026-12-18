@@ -56,6 +56,9 @@ local CFG = {
 	runSpeed  = 32,
 	sprintSpeed = 80,
 	glideFall = 20,   -- Süzül: bu düşme hızını geçmez
+	flingDv   = 100,  -- tek karede bu kadar ani hız değişimi = fling darbesi (+ yürüme hızı)
+	clickJump = 30,   -- Click fling: tek karede bu kadar sıçrayıp yanıma gelen
+	clickHold = 4,    -- Click fling / şüpheli oyuncunun çarpışması bu kadar sn kapalı
 	parrotDelay = 2,  -- Parrot: taklit mesajından önce bekleme (sn)
 	afkEvery  = 5,    -- AFK modu bildirim aralığı (dk)
 	carMass   = 120,  -- Anti-Araç Maks: bu kütleden ağır hareketli nesne etkisiz bırakılır    -- Counterattack: dönüş başarısızsa deneme sayısı
@@ -67,12 +70,12 @@ local FLAGS = {
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
-	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot",
+	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
-	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam", "anticarmax",
+	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam", "anticarmax", "antifling2", "anticlickfling",
 }
 local NOSAVE = {fly = true, voidhold = true, parrot = true} -- kaydedilmeyen anahtarlar
 
@@ -132,7 +135,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.6"
+H.VER = "3.7"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -142,11 +145,36 @@ H.sw = {}
 function H.isWL(p) return type(UI.wl) == "table" and UI.wl[tostring(p.UserId)] ~= nil end
 function H.isIG(p) return type(UI.ig) == "table" and UI.ig[tostring(p.UserId)] ~= nil end
 H.fails, H.mods = {}, 0
+H.errtxt, H.errs, H.diagBoxes, H.TOOLS2 = {}, {}, {}, {}
+H.cfBlack, H.ghostUntil = {}, 0
+function H.blk(p) local t = H.cfBlack[p] return t ~= nil and os.clock() < t end
+H.RAINBOW = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 0, 0)),
+	ColorSequenceKeypoint.new(1 / 6, Color3.fromRGB(255, 255, 0)),
+	ColorSequenceKeypoint.new(2 / 6, Color3.fromRGB(0, 255, 0)),
+	ColorSequenceKeypoint.new(3 / 6, Color3.fromRGB(0, 255, 255)),
+	ColorSequenceKeypoint.new(4 / 6, Color3.fromRGB(0, 0, 255)),
+	ColorSequenceKeypoint.new(5 / 6, Color3.fromRGB(255, 0, 255)),
+	ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 0, 0)),
+})
+function H.rgbText() return "RGB Efekt" end
+function H.shadowText() return "Gölge" end
+function H.rgbApply() end
+-- konsol hatalarını topla (Teşhis sekmesi için)
+pcall(function()
+	bind(game:GetService("LogService").MessageOut, function(msg, typ)
+		if typ == Enum.MessageType.MessageError or (typ == Enum.MessageType.MessageWarning and tostring(msg):find("AdminMenu", 1, true)) then
+			H.errs[#H.errs + 1] = ("[%s] %s"):format(os.date("%H:%M:%S"), tostring(msg):sub(1, 300))
+			if #H.errs > 80 then table.remove(H.errs, 1) end
+		end
+	end)
+end)
 function H.safe(name, fn)
 	local ok, e = pcall(fn)
 	if ok then H.mods += 1 end
 	if not ok then
 		H.fails[#H.fails + 1] = name
+		H.errtxt[name] = tostring(e)
 		warn("[AdminMenu] " .. name .. " yüklenemedi: " .. tostring(e))
 		if pushLog then pcall(pushLog, name .. " hatası: " .. tostring(e)) end
 	end
@@ -204,7 +232,7 @@ end
 -- skipWin = true: pencere konumu/boyutu içe aktarılmaz
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
-		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number",
+		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
 		routetp = "boolean", routeloop = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
@@ -303,6 +331,15 @@ local function scan(p)
 		root = c and c:FindFirstChild("HumanoidRootPart"),
 		giant = old and old.giant or false,
 	}
+	if c and (not old or old.char ~= c) then
+		bind(c.DescendantAdded, function(x)
+			if x:IsA("BasePart") then
+				local e = cache[p]
+				if e then e.parts[#e.parts + 1] = x end
+				H.onNewPart(p, x)
+			end
+		end)
+	end
 end
 
 local rebuildPlayers -- UI bölümünde tanımlanır
@@ -323,6 +360,12 @@ local colOrig, ncOrig, carOff, dimmed, fxOff, sndOff, scrOff = {}, {}, {}, {}, {
 local function restoreCol()    for p in pairs(colOrig) do if p.Parent then p.CanCollide = true end colOrig[p] = nil end end
 local function restoreNoclip() for p in pairs(ncOrig)  do if p.Parent then p.CanCollide = true end ncOrig[p] = nil end end
 local function restoreCars()   for p in pairs(carOff)  do if p.Parent then p.CanCollide = true end carOff[p] = nil end end
+function H.onNewPart(p, x)
+	if (S.antifling or S.antifling2 or S.anticlickfling) and not H.isWL(p) and x.CanCollide then
+		x.CanCollide = false
+		colOrig[x] = true
+	end
+end
 local function restoreDev()
 	for p in pairs(dimmed) do if p.Parent then p.LocalTransparencyModifier = 0 end dimmed[p] = nil end
 	for _, d in pairs(cache) do d.giant = false end
@@ -3019,16 +3062,16 @@ end)
 ------------------------------------------------------------
 bind(RS.Stepped, function()
 	local c, myr = lp.Character, root()
-	if S.noclip and c then
+	if (S.noclip or H.ghostUntil > os.clock()) and c then
 		for _, p in ipairs(c:GetDescendants()) do
 			if p:IsA("BasePart") and p.CanCollide then ncOrig[p] = true p.CanCollide = false end
 		end
 	end
-	if myr and (S.antifling or S.antidev) then
+	if myr and (S.antifling or S.antifling2 or S.anticlickfling or S.antidev or next(H.cfBlack) ~= nil) then
 		local mp = myr.Position
 		for wp, d in pairs(cache) do
 			local pr = d.root
-			if pr and not H.isWL(wp) and (S.antifling or d.giant) and (pr.Position - mp).Magnitude <= CFG.nearDist then
+			if pr and not H.isWL(wp) and (S.antifling or S.antifling2 or S.anticlickfling or d.giant or H.blk(wp)) and (pr.Position - mp).Magnitude <= CFG.nearDist then
 				for _, part in ipairs(d.parts) do
 					if part.Parent and part.CanCollide then colOrig[part] = true part.CanCollide = false end
 				end
@@ -3299,6 +3342,114 @@ addMod("anticarmax", function(x)
 	if any then flag("anticarmax", "Ağır araç/kütle etkisiz bırakıldı") end
 end)
 
+-- Fling koruması: tek karede ani hız değişimi = darbe. Hızı/konumu geri al, kısa süre çarpışmasız (hayalet) ol.
+addMod("flingguard", function(x)
+	if not (S.antifling or S.antifling2 or S.anticlickfling) or x.seated or inVoid or S.fly or tpGrace > 0 then
+		H.pv, H.ph = nil, nil
+		return
+	end
+	local now = os.clock()
+	local v = x.v
+	local ph = H.ph
+	if not ph then ph = {} H.ph = ph end
+	local pv = H.pv
+	H.pv = v
+	ph[#ph + 1] = {now, x.r.Position}
+	while #ph > 0 and now - ph[1][1] > 0.4 do table.remove(ph, 1) end
+	local air = x.h.FloorMaterial == Enum.Material.Air
+	if pv then
+		local d = Vector3.new(v.X - pv.X, air and (v.Y - pv.Y) or 0, v.Z - pv.Z)
+		if d.Magnitude > CFG.flingDv + x.h.WalkSpeed and not x.hit then
+			local target
+			for i = #ph, 1, -1 do
+				if now - ph[i][1] >= 0.1 then target = ph[i][2] break end
+			end
+			x.r.AssemblyLinearVelocity = (pv.Magnitude < CFG.flingLin) and pv or Vector3.zero
+			x.r.AssemblyAngularVelocity = Vector3.zero
+			if target and (x.r.Position - target).Magnitude > 3 then
+				x.r.CFrame = CFrame.new(target) * x.r.CFrame.Rotation
+				tpGrace = 0.2
+			end
+			H.ghostUntil = now + 1.0
+			H.hotUntil = now + 0.35
+			x.hit = true
+			flag("antifling", "Fling darbesi geri alındı")
+			return
+		end
+	end
+	if H.hotUntil and now < H.hotUntil then
+		x.r.AssemblyAngularVelocity = Vector3.zero
+		if x.flat > CFG.flingLin * 0.6 then
+			x.r.AssemblyLinearVelocity = Vector3.new(0, math.min(v.Y, CFG.flingUp * 0.5), 0)
+		end
+	end
+end)
+
+-- Anti-Fling v2: kafaya çıkan / kıyafet-aksesuar ile fling. Yakındaki oyuncuların her parçası (aksesuar, alet dahil) çarpışmasız yapılır.
+addMod("antifling2", function(x)
+	local now = os.clock()
+	if H.ghostOn and now > H.ghostUntil then
+		H.ghostOn = false
+		if not S.noclip then restoreNoclip() end
+	end
+	if H.ghostUntil > now then H.ghostOn = true end
+	if not S.antifling2 then return end
+	H.a2 = (H.a2 or 0) + x.dt
+	if H.a2 < 0.05 then return end
+	H.a2 = 0
+	op.FilterDescendantsInstances = {x.c}
+	local pos = x.r.Position
+	local head = false
+	for _, p in ipairs(workspace:GetPartBoundsInRadius(pos, 9, op)) do
+		local m = p:FindFirstAncestorOfClass("Model")
+		local pl = m and Players:GetPlayerFromCharacter(m)
+		if pl and pl ~= lp and not H.isWL(pl) then
+			if p.CanCollide then
+				p.CanCollide = false
+				colOrig[p] = true
+			end
+			local rel = p.Position - pos
+			if rel.Y > 0.8 and math.abs(rel.X) < 4 and math.abs(rel.Z) < 4 then head = true end
+			if p.AssemblyAngularVelocity.Magnitude > CFG.flingAng * 2 or p.AssemblyLinearVelocity.Magnitude > CFG.flingLin then
+				H.cfBlack[pl] = now + CFG.clickHold
+			end
+		end
+	end
+	if head then
+		H.ghostUntil = now + 0.8
+		x.r.AssemblyAngularVelocity = Vector3.zero
+		flag("antifling2", "Kafana çıkan oyuncu etkisiz bırakıldı")
+	end
+end)
+
+-- Anti-Click Fling: yanıma tek karede ışınlanan ya da çok hızlı/dönen oyuncu bir süre çarpışmasız yapılır.
+addMod("anticlickfling", function(x)
+	if not S.anticlickfling then H.cpos = nil return end
+	local now = os.clock()
+	local cp = H.cpos
+	if not cp then cp = {} H.cpos = cp end
+	local mp = x.r.Position
+	for p, d in pairs(cache) do
+		local pr = d.root
+		if pr and pr.Parent and not H.isWL(p) then
+			local pos = pr.Position
+			local last = cp[p]
+			cp[p] = pos
+			local dist = (pos - mp).Magnitude
+			if dist < 25 and not H.blk(p) then
+				local jumped = last and (pos - last).Magnitude > CFG.clickJump and (last - mp).Magnitude > dist + 15
+				local fast = pr.AssemblyLinearVelocity.Magnitude > CFG.flingLin * 1.2 or pr.AssemblyAngularVelocity.Magnitude > CFG.flingAng * 2
+				if jumped or fast then
+					H.cfBlack[p] = now + CFG.clickHold
+					H.ghostUntil = now + 0.8
+					flag("anticlickfling", "Click fling engellendi: " .. p.Name)
+				end
+			end
+		end
+	end
+	for p in pairs(cp) do if not p.Parent then cp[p] = nil end end
+end)
+
 -- attach / freeze taraması (10 Hz)
 addMod("slowscan", function(x)
 	slowAcc += x.dt
@@ -3559,6 +3710,7 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
 	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
 	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
+	.. "• v3.7: Anti-Click Fling, Anti-Fling v2, daha sağlam Anti-Fling, RGB/gölge, Teşhis sekmesi\n"
 	.. "• v3.6: açılış ekranı (kale logo, RGB çerçeve), yüklenemeyen modül uyarısı\n"
 	.. "• v3.5: Target (seçilen kişinin sohbet kaydı + anahtar kelime sayımı) ve Parrot (yazdığını taklit) sekmeleri\n"
 	.. "• v3.4: Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, denetleyici, Remote listesi, sohbet uyarısı, mağaza, ses"
@@ -4249,6 +4401,8 @@ H.INFO2 = {
 	chatfilter = {"Sohbet Filtresi", "Yasaklı kelimeleri gizle"},
 	friendnote = {"Arkadaş Bildirimi", "Arkadaş girince/çıkınca haber ver"},
 	sfx = {"Ses Efektleri", "Açılış, kapanış ve bildirim sesi"},
+	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
+	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
 }
 H.ONCH = {}
 
@@ -5167,6 +5321,270 @@ H.safe("araclar", function()
 		}})
 	end)
 
+	--------------------------------------------------------
+	-- v3.7: yeni korumalar (Menü 1 anahtarları), RGB/gölge, Teşhis sekmesi
+	--------------------------------------------------------
+	tog(P2, "Anti-Click Fling", "anticlickfling", function(on)
+		if not on then H.cpos = nil if not S.antifling and not S.antifling2 and not S.antidev then restoreCol() end end
+	end)
+	tog(P2, "Anti-Fling v2 (kafaya çıkan/kıyafet)", "antifling2", function(on)
+		if not on and not S.antifling and not S.anticlickfling and not S.antidev then restoreCol() end
+	end)
+
+	H.safe("rgb", function()
+		H.RGBN = {"Kapalı", "Çerçeve", "Çerçeve + Yazı"}
+		function H.rgbText() return "RGB Efekt: " .. H.RGBN[(UI.rgb or 0) + 1] end
+		function H.shadowText() return "Gölge: " .. (UI.shadow and "açık" or "kapalı") end
+		H.rgbT = {}
+		local ms = Instance.new("UIStroke")
+		ms.Name = "_AM_MS"
+		ms.Thickness = 2
+		ms.Color = Color3.new(1, 1, 1)
+		ms.Enabled = false
+		ms.Parent = main
+		local sh = Instance.new("Frame")
+		sh.Name = "_AM_SH"
+		sh.BackgroundColor3 = Color3.new(0, 0, 0)
+		sh.BackgroundTransparency = 0.55
+		sh.BorderSizePixel = 0
+		sh.ZIndex = 0
+		sh.Visible = false
+		sh.Parent = gui
+		corner(sh, 16)
+		function H.shadowSync()
+			sh.Visible = (UI.shadow == true) and main.Visible
+			if sh.Visible then
+				sh.AnchorPoint = main.AnchorPoint
+				sh.Size = main.Size + UDim2.fromOffset(8, 8)
+				sh.Position = main.Position + UDim2.fromOffset(4, 8)
+			end
+		end
+		local function roots()
+			local r = {main}
+			local r2 = gui:FindFirstChild("Menu2")
+			if r2 then r[#r + 1] = r2 end
+			return r
+		end
+		local function clear()
+			for _, e in ipairs(H.rgbT) do
+				if e.s and e.s.Parent then
+					e.s.Color = e.c
+					e.s.Transparency = e.t
+				end
+				pcall(function() e.g:Destroy() end)
+			end
+			H.rgbT = {}
+		end
+		function H.rgbApply()
+			clear()
+			local mode = UI.rgb or 0
+			ms.Enabled = mode > 0
+			if mode > 0 then
+				local function addStroke(s)
+					local g = Instance.new("UIGradient")
+					g.Name = "_AM_RGB"
+					g.Color = H.RAINBOW
+					g.Parent = s
+					H.rgbT[#H.rgbT + 1] = {s = s, g = g, c = s.Color, t = s.Transparency}
+					s.Color = Color3.new(1, 1, 1)
+					s.Transparency = math.min(s.Transparency, 0.1)
+				end
+				addStroke(ms)
+				local r2 = gui:FindFirstChild("Menu2")
+				if r2 then
+					for _, d in ipairs(r2:GetDescendants()) do
+						if d:IsA("UIStroke") then addStroke(d) end
+					end
+				end
+				if mode >= 2 then
+					for _, r in ipairs(roots()) do
+						for _, d in ipairs(r:GetDescendants()) do
+							if d:IsA("TextLabel") and d.Font == Enum.Font.GothamBold and d.TextSize >= 13 then
+								local g = Instance.new("UIGradient")
+								g.Name = "_AM_RGBT"
+								g.Color = H.RAINBOW
+								g.Parent = d
+								H.rgbT[#H.rgbT + 1] = {g = g, text = true}
+							end
+						end
+					end
+				end
+			end
+			for _, r in ipairs(roots()) do
+				for _, d in ipairs(r:GetDescendants()) do
+					if d:IsA("TextLabel") or d:IsA("TextButton") then
+						d.TextStrokeColor3 = Color3.new(0, 0, 0)
+						d.TextStrokeTransparency = UI.shadow and 0.75 or 1
+					end
+				end
+			end
+			H.shadowSync()
+		end
+		bind(RS.Heartbeat, function()
+			if UI.shadow or sh.Visible then H.shadowSync() end
+			if (UI.rgb or 0) > 0 then
+				local t = os.clock()
+				local rot = (t * 90) % 360
+				local off = Vector2.new(((t * 0.6) % 2) - 1, 0)
+				for _, e in ipairs(H.rgbT) do
+					if e.text then e.g.Offset = off else e.g.Rotation = rot end
+				end
+			end
+		end)
+	end)
+	btn(P5, H.rgbText(), function(b)
+		UI.rgb = ((UI.rgb or 0) + 1) % 3
+		H.rgbApply()
+		b.Text = H.rgbText()
+		dirty = true
+	end, "rgb efekt cerceve yazi")
+	btn(P5, H.shadowText(), function(b)
+		UI.shadow = (not UI.shadow) or nil
+		H.rgbApply()
+		b.Text = H.shadowText()
+		dirty = true
+	end, "golge")
+
+	-- Teşhis: menüde hata arar, rapor yazar, kopyalatır
+	H.safe("teshis", function()
+		H.diagText = "Henüz tarama yapılmadı. 'Tara' düğmesine bas."
+		H.diagAll = true
+		function H.diagSet(text)
+			H.diagText = text
+			for _, b in ipairs(H.diagBoxes) do
+				if b.Parent then b.Text = text end
+			end
+		end
+		local function has(f) return typeof(f) == "function" and "var" or "YOK" end
+		function H.diagRun(quiet)
+			local L, issues = {}, 0
+			local function add(s) L[#L + 1] = s end
+			local function bad(s) issues += 1 add("[!] " .. s) end
+			add(("Admin Menü v%s · %s"):format(H.VER, os.date("%Y-%m-%d %H:%M:%S")))
+			add(("PlaceId %d · oyuncu %d · menü öğesi %d"):format(game.PlaceId, #Players:GetPlayers(), #gui:GetDescendants()))
+			add(("Executor: writefile %s · readfile %s · setclipboard %s · loadstring %s"):format(has(writefile), has(readfile), has(setclipboard), has(loadstring)))
+			local httpOk = pcall(function() return game.HttpGet ~= nil end)
+			add("HttpGet: " .. (httpOk and "var" or "YOK") .. " (sunucu atlama/mağaza için gerekli)")
+			if #H.fails > 0 then
+				for _, n in ipairs(H.fails) do bad("Modül yüklenemedi: " .. n .. " -> " .. tostring(H.errtxt[n])) end
+			else
+				add("Modüller: " .. H.mods .. " yüklendi, hata yok")
+			end
+			if H.m2ok == false then bad("Menü 2 yüklenemedi: " .. tostring(H.m2err)) elseif H.m2ok then add("Menü 2: yüklü") end
+			for _, k in ipairs(FLAGS) do
+				if type(S[k]) ~= "boolean" then bad("S." .. k .. " boolean değil") end
+				if type(T[k]) ~= "function" then bad("T." .. k .. " yok (anahtar bağlanmamış)") end
+			end
+			for k, v in pairs(CFG) do
+				if type(v) ~= "number" or v ~= v then bad("CFG." .. k .. " sayı değil") end
+			end
+			local function checkTools(list)
+				for _, pg in ipairs(list or {}) do
+					for _, cd in ipairs(pg.cards) do
+						for _, row in ipairs(cd.rows) do
+							local k = row[1]
+							if k == "step" and type(CFG[row[3]]) ~= "number" then bad(pg.page .. ": CFG." .. tostring(row[3]) .. " yok")
+							elseif k == "tog" and type(T[row[2]]) ~= "function" then bad(pg.page .. ": anahtar " .. tostring(row[2]) .. " yok")
+							elseif k == "btn" and type(row[2]) == "function" then
+								local ok, e = pcall(row[2])
+								if not ok then bad(pg.page .. ": düğme metni hatası: " .. tostring(e)) end
+							elseif k == "stat" then
+								local ok, e = pcall(row[3])
+								if not ok then bad(pg.page .. ": '" .. tostring(row[2]) .. "' okunamadı: " .. tostring(e)) end
+							end
+						end
+					end
+				end
+			end
+			checkTools(H.TOOLS)
+			checkTools(H.TOOLS2)
+			local errs = {}
+			for _, l in ipairs(H.errs) do
+				if H.diagAll or l:find("AdminMenu", 1, true) or l:find("[string", 1, true) or l:find("Fling2", 1, true) then errs[#errs + 1] = l end
+			end
+			if #errs > 0 then
+				add("")
+				add("Konsol hataları (" .. #errs .. "), son 25:")
+				for i = math.max(1, #errs - 24), #errs do add(errs[i]) end
+				issues += #errs
+			else
+				add("Konsol: hata kaydı yok")
+			end
+			H.diagIssues = issues
+			H.diagSet(("SONUÇ: %d sorun bulundu\n"):format(issues) .. table.concat(L, "\n"))
+			if not quiet then toast("Teşhis bitti: " .. issues .. " sorun") end
+		end
+		function H.diagToggleTest()
+			local L, n = {"", "Anahtar testi (korumalar aç/kapat):"}, 0
+			for _, k in ipairs(ANTI) do
+				local was = S[k]
+				local ok1, e1 = pcall(T[k], not was)
+				local ok2, e2 = pcall(T[k], was)
+				if not ok1 or not ok2 then
+					n += 1
+					L[#L + 1] = "[!] " .. k .. ": " .. tostring(e1 or e2)
+				end
+			end
+			if n == 0 then L[#L + 1] = "Hata yok (" .. #ANTI .. " koruma denendi)" end
+			H.diagIssues = (H.diagIssues or 0) + n
+			H.diagSet(H.diagText .. "\n" .. table.concat(L, "\n"))
+		end
+		function H.diagCopy()
+			if typeof(setclipboard) == "function" then
+				pcall(setclipboard, H.diagText)
+				toast("Rapor kopyalandı: bana yapıştır")
+			else
+				showInfo(H.diagText:sub(1, 500), H.diagText)
+			end
+		end
+		function H.diagClear()
+			H.errs = {}
+			H.diagSet("Temizlendi. Yeniden taramak için 'Tara'.")
+		end
+
+		-- Menü 1 sayfası
+		local pg = newPage("Teşhis", "list")
+		local r1 = newRow(pg)
+		rowBtn(r1, "Tara", 0, 0.34, function() H.diagRun() end)
+		rowBtn(r1, "Anahtar Testi", 0.34, 0.33, function() H.diagToggleTest() end)
+		rowBtn(r1, "Kopyala", 0.67, 0.33, function() H.diagCopy() end)
+		local r2 = newRow(pg)
+		rowBtn(r2, "Konsol: Hepsi", 0, 0.5, function(b)
+			H.diagAll = not H.diagAll
+			b.Text = H.diagAll and "Konsol: Hepsi" or "Konsol: Sadece menü"
+		end)
+		rowBtn(r2, "Temizle", 0.5, 0.5, function() H.diagClear() end)
+		local tb = Instance.new("TextBox")
+		tb.Size = UDim2.new(1, 0, 0, 260)
+		tb.LayoutOrder = nextOrder(pg)
+		tb.MultiLine = true
+		tb.TextEditable = false
+		tb.ClearTextOnFocus = false
+		tb.TextWrapped = true
+		tb.TextXAlignment = Enum.TextXAlignment.Left
+		tb.TextYAlignment = Enum.TextYAlignment.Top
+		tb.Font = Enum.Font.Code
+		tb.TextSize = 11
+		tb.TextColor3 = Color3.new(1, 1, 1)
+		tb.Text = H.diagText
+		tb.Parent = pg
+		corner(tb, 8)
+		paint(function() tb.BackgroundColor3 = COL.off end)
+		H.diagBoxes[#H.diagBoxes + 1] = tb
+
+		table.insert(H.TOOLS2, {page = "Teşhis", cards = {
+			{title = "Teşhis", w = 0.32, rows = {
+				{"stat", "Bulunan sorun", function() return H.diagIssues or "-" end},
+				{"btn", "Tara", function() H.diagRun() end},
+				{"btn", "Anahtar Testi", function() H.diagToggleTest() end},
+				{"btn", "Raporu Kopyala", function() H.diagCopy() end},
+				{"btn", function() return H.diagAll and "Konsol: Hepsi" or "Konsol: Sadece menü" end, function() H.diagAll = not H.diagAll end},
+				{"btn", "Temizle", function() H.diagClear() end},
+			}},
+			{title = "Rapor", w = 0.68, rows = {{"report"}}},
+		}})
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -5274,7 +5692,7 @@ H.m2ok, H.m2err = pcall(function()
 	local CATS = {
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
-			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax"},
+			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling"},
 		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch"},
 	}
 	CATS["Görsel"] = {"esp", "clock"}
@@ -5566,20 +5984,26 @@ H.m2ok, H.m2err = pcall(function()
 		return p
 	end
 
-	local dock = mk("Frame", {
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(0, 44),
-		AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = Color3.fromRGB(18, 18, 22),
+	local dock = mk("ScrollingFrame", {
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(600, 44),
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0, BackgroundColor3 = Color3.fromRGB(18, 18, 22),
 		BackgroundTransparency = 0.05, BorderSizePixel = 0,
 	}, root2)
 	corner(dock, 22)
 	mk("UIStroke", {Thickness = 1, Color = Color3.fromRGB(70, 70, 82), Transparency = 0.5}, dock)
-	mk("UIListLayout", {
+	local dockLay = mk("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4),
 		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
 	}, dock)
+	local function fitDock()
+		local need = dockLay.AbsoluteContentSize.X + 16
+		dock.Size = UDim2.fromOffset(math.max(120, math.min(need, gui.AbsoluteSize.X - 16)), 44)
+	end
+	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
@@ -5724,6 +6148,9 @@ H.m2ok, H.m2err = pcall(function()
 		stepRow(bl, "Araç Yarıçapı", "carRadius", 20, 100, 5, 6)
 		stepRow(bl, "Araç Hız Eşiği", "carSpeed", 40, 200, 10, 7)
 		stepRow(bl, "Dönme Eşiği", "carSpin", 40, 200, 10, 8)
+		stepRow(bl, "Fling Darbe Eşiği", "flingDv", 40, 300, 20, 9)
+		stepRow(bl, "Click Fling Sıçrama", "clickJump", 15, 80, 5, 10)
+		stepRow(bl, "Click Fling Engel Süresi", "clickHold", 1, 10, 1, 11)
 
 		local _, br = card(p, "Anahtarlar", 0.3125, 0.6875, 0, 1)
 		local chipFrame = mk("Frame", {Size = UDim2.new(1, -4, 0, 28), BackgroundTransparency = 1, LayoutOrder = 0}, br)
@@ -5998,14 +6425,22 @@ H.m2ok, H.m2err = pcall(function()
 	------------------------------------------------------------
 	-- SAYFALAR: ARAÇLAR / OYUN (H.TOOLS verisinden üretilir)
 	------------------------------------------------------------
-	for _, pg in ipairs(H.TOOLS or {}) do
+	local allTools = {}
+	for _, p0 in ipairs(H.TOOLS or {}) do allTools[#allTools + 1] = p0 end
+	for _, p0 in ipairs(H.TOOLS2 or {}) do allTools[#allTools + 1] = p0 end
+	for _, pg in ipairs(allTools) do
 		local page = pages2[pg.page]
 		if page then
 			local n = #pg.cards
 			local gap = 0.0125
-			local w = (1 - gap * (n - 1)) / n
+			local tw = 0
+			for _, c0 in ipairs(pg.cards) do tw += (c0.w or 1) end
+			local usable = 1 - gap * (n - 1)
+			local xcur = 0
 			for ci, cd in ipairs(pg.cards) do
-				local _, body = card(page, cd.title, (ci - 1) * (w + gap), w, 0, 1)
+				local w = usable * (cd.w or 1) / tw
+				local _, body = card(page, cd.title, xcur, w, 0, 1)
+				xcur += w + gap
 				for ri, row in ipairs(cd.rows) do
 					local k = row[1]
 					if k == "btn" then
@@ -6064,6 +6499,15 @@ H.m2ok, H.m2err = pcall(function()
 						corner(tb, 10)
 						bind(tb.FocusLost, function() row[4](tb.Text) end)
 						H.boxRef[#H.boxRef + 1] = function() tb.Text = tostring(row[3]()) end
+					elseif k == "report" then
+						local rb = mk("TextBox", {
+							Size = UDim2.new(1, -4, 0, 320), BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false,
+							MultiLine = true, TextEditable = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+							TextYAlignment = Enum.TextYAlignment.Top, Font = Enum.Font.Code, TextSize = 11, TextColor3 = WHITE,
+							Text = H.diagText or "", LayoutOrder = ri,
+						}, body)
+						corner(rb, 10)
+						H.diagBoxes[#H.diagBoxes + 1] = rb
 					elseif k == "graph" then
 						local gf = mk("Frame", {Size = UDim2.new(1, -4, 0, 40), BackgroundColor3 = FIELD, BorderSizePixel = 0, LayoutOrder = ri}, body)
 						corner(gf, 8)
@@ -6159,6 +6603,18 @@ H.m2ok, H.m2err = pcall(function()
 			dirty = true
 		end, 10, 32)
 		pill(b1, "Açılışı Önizle", function() H.splashShow(true) end, 11, 32)
+		pill(b1, H.rgbText(), function(b)
+			UI.rgb = ((UI.rgb or 0) + 1) % 3
+			H.rgbApply()
+			b.Text = H.rgbText()
+			dirty = true
+		end, 12, 32)
+		pill(b1, H.shadowText(), function(b)
+			UI.shadow = (not UI.shadow) or nil
+			H.rgbApply()
+			b.Text = H.shadowText()
+			dirty = true
+		end, 13, 32)
 
 		local _, b2 = card(p, "Bilgi", 0.5125, 0.4875, 0, 1)
 		label(b2, {
@@ -6361,6 +6817,13 @@ filter()
 for k in pairs(curSec) do curSec[k] = nil end -- eklenti düğmeleri son bölüme karışmasın
 if H.startPlugins then H.startPlugins() end
 filter()
+if H.rgbApply then pcall(H.rgbApply) end
+task.delay(6, function()
+	if H.diagRun then
+		pcall(H.diagRun, true)
+		if (H.diagIssues or 0) > 0 then toastHook("Teşhis: " .. H.diagIssues .. " sorun bulundu (Teşhis sekmesi)") end
+	end
+end)
 if UI.seen ~= H.VER then
 	UI.seen = H.VER
 	task.delay(5, function() pcall(showInfo, H.NOTES) end)
