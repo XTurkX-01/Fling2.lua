@@ -56,6 +56,9 @@ local CFG = {
 	runSpeed  = 32,
 	sprintSpeed = 80,
 	glideFall = 20,   -- Süzül: bu düşme hızını geçmez
+	susMin    = 3,    -- şüphe puanı eşiği (2 katı = yüksek)
+	susSplit  = 12,   -- baş ile gövde arası bu kadar açılırsa "gövde ayrık"
+	espMax    = 0,    -- ESP en fazla bu mesafede (0 = sınırsız)
 	flingDv   = 100,  -- tek karede bu kadar ani hız değişimi = fling darbesi (+ yürüme hızı)
 	clickJump = 30,   -- Click fling: tek karede bu kadar sıçrayıp yanıma gelen
 	clickHold = 4,    -- Click fling / şüpheli oyuncunun çarpışması bu kadar sn kapalı
@@ -70,7 +73,7 @@ local FLAGS = {
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
-	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling",
+	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -84,7 +87,7 @@ for _, k in ipairs(FLAGS) do S[k] = false end
 S.quickbar, S.toast, S.counterbtn = true, true, true
 S.v2btn, S.hud = true, true
 S.avatarwatch, S.clock = true, true
-S.kwalert, S.friendnote, S.targetlog = true, true, true
+S.kwalert, S.friendnote, S.targetlog, S.susalert = true, true, true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -135,7 +138,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.7"
+H.VER = "3.8"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -442,6 +445,34 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = pg
+
+-- Kaydırılabilir yazı görünümü (uzun raporlar için): ScrollingFrame + TextLabel
+function H.makeView(parent, height, order, text)
+	local sf = Instance.new("ScrollingFrame")
+	sf.Size = UDim2.new(1, -4, 0, height)
+	sf.LayoutOrder = order or 0
+	sf.BorderSizePixel = 0
+	sf.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+	sf.ScrollBarThickness = 4
+	sf.CanvasSize = UDim2.new()
+	sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	sf.Parent = parent
+	corner(sf, 8)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Position = UDim2.fromOffset(5, 4)
+	l.Size = UDim2.new(1, -12, 0, 0)
+	l.AutomaticSize = Enum.AutomaticSize.Y
+	l.TextWrapped = true
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextYAlignment = Enum.TextYAlignment.Top
+	l.Font = Enum.Font.Code
+	l.TextSize = 11
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.Text = text or ""
+	l.Parent = sf
+	return sf, l
+end
 
 -- Açılış ekranı: kale + yuvarlak logo, RGB çerçeve (Frame ile çizilir: font/emoji gerekmez)
 H.SPLASH_NAMES = {"Her zaman", "Sadece yeni sürümde", "Kapalı"}
@@ -3687,6 +3718,7 @@ H.safe("veri", function()
 	if type(UI.ev) ~= "table" then
 		UI.ev = {name = true, dist = true, hp = true, hl = true, box = false, tr = false, team = false}
 	end
+	if UI.ev.sus == nil then UI.ev.sus = true end
 	if type(UI.espcol) ~= "string" then UI.espcol = "" end
 	if type(UI.bgmode) ~= "number" then UI.bgmode = 0 end
 	if type(UI.profiles) ~= "table" or next(UI.profiles) == nil then
@@ -3710,6 +3742,7 @@ H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
 	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
 	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
 	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
+	.. "• v3.8: Şüpheli sekmesi (tahmini exploit tespiti), ESP geliştirmeleri, Target sohbeti 150 mesaj + dosyaya kayıt\n"
 	.. "• v3.7: Anti-Click Fling, Anti-Fling v2, daha sağlam Anti-Fling, RGB/gölge, Teşhis sekmesi\n"
 	.. "• v3.6: açılış ekranı (kale logo, RGB çerçeve), yüklenemeyen modül uyarısı\n"
 	.. "• v3.5: Target (seçilen kişinin sohbet kaydı + anahtar kelime sayımı) ve Parrot (yazdığını taklit) sekmeleri\n"
@@ -3814,6 +3847,7 @@ H.safe("esp", function()
 
 	local function color(p)
 		if H.isWL(p) then return Color3.fromRGB(80, 220, 120) end
+		if H.susHigh and H.susHigh(p) then return Color3.fromRGB(255, 70, 70) end
 		local r, g, b = tostring(UI.espcol):match("(%d+)%s*,%s*(%d+)%s*,%s*(%d+)")
 		if r then
 			return Color3.fromRGB(math.min(255, tonumber(r)), math.min(255, tonumber(g)), math.min(255, tonumber(b)))
@@ -3848,7 +3882,9 @@ H.safe("esp", function()
 				local head = ch and ch:FindFirstChild("Head")
 				local pr = ch and ch:FindFirstChild("HumanoidRootPart")
 				local picked = H.espSel[p]
-				local want = (S.esp or picked) and head and pr and not H.isIG(p)
+				local sus = H.susHigh and H.susHigh(p)
+				local want = (S.esp or picked or (S.susesp and sus)) and head and pr and not H.isIG(p)
+				if want and CFG.espMax > 0 and mr and not picked and not (S.susesp and sus) and (pr.Position - mr.Position).Magnitude > CFG.espMax then want = false end
 				if want and ev.team and not picked and p.Team ~= nil and p.Team == lp.Team then want = false end
 				local e = ent[p]
 				if not want then
@@ -3881,6 +3917,10 @@ H.safe("esp", function()
 						end
 						local parts = {}
 						if ev.name then parts[#parts + 1] = p.DisplayName end
+						if ev.sus and H.susTag then
+							local tg = H.susTag(p)
+							if tg then parts[#parts + 1] = tg end
+						end
 						if ev.dist and mr then parts[#parts + 1] = math.floor((pr.Position - mr.Position).Magnitude) .. "m" end
 						if ev.hp and hu then parts[#parts + 1] = "HP " .. math.floor(hu.Health) end
 						e.txt.Text = table.concat(parts, " · ")
@@ -4365,7 +4405,7 @@ end, "acilis ekrani")
 btn(P5, "Açılışı Önizle", function() H.splashShow(true) end, "acilis onizle")
 btn(P5, "Anti-Fling Testi", function() H.flingTest() end, "anti fling test")
 for _, m in ipairs({{"name", "ESP İsim"}, {"dist", "ESP Mesafe"}, {"hp", "ESP Can"}, {"hl", "ESP Vurgu"},
-	{"box", "ESP Kutu"}, {"tr", "ESP Çizgi"}, {"team", "ESP Takım Kontrolü"}}) do
+	{"box", "ESP Kutu"}, {"tr", "ESP Çizgi"}, {"team", "ESP Takım Kontrolü"}, {"sus", "ESP Şüphe Nedeni"}}) do
 	local function t() return m[2] .. ": " .. (UI.ev[m[1]] and "AÇIK" or "KAPALI") end
 	btn(P5, t(), function(b)
 		UI.ev[m[1]] = not UI.ev[m[1]]
@@ -4401,6 +4441,8 @@ H.INFO2 = {
 	chatfilter = {"Sohbet Filtresi", "Yasaklı kelimeleri gizle"},
 	friendnote = {"Arkadaş Bildirimi", "Arkadaş girince/çıkınca haber ver"},
 	sfx = {"Ses Efektleri", "Açılış, kapanış ve bildirim sesi"},
+	susesp = {"Şüpheli ESP", "Şüphelileri kırmızı ve nedenle işaretle"},
+	susalert = {"Şüpheli Uyarısı", "Biri yüksek şüpheye çıkınca bildir"},
 	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
 	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
 }
@@ -5144,7 +5186,7 @@ H.safe("araclar", function()
 		function H.selSet(which, p)
 			if which == "t" then
 				H.tgtId, H.tgtName = p.UserId, p.Name
-				H.tlog, H.tmsgs = {}, 0
+				if H.chatSwitch then H.chatSwitch(p) else H.tlog, H.tmsgs = {}, 0 end
 			else
 				H.ptgtId, H.ptgtName = p.UserId, p.Name
 			end
@@ -5165,7 +5207,8 @@ H.safe("araclar", function()
 
 		-- hedef sohbeti
 		local function addLog(text)
-			H.tlog[#H.tlog + 1] = {os.date("%H:%M:%S"), text}
+			H.tlog[#H.tlog + 1] = {os.date("%m/%d %H:%M:%S"), text}
+			H.chatDirty = true
 			if #H.tlog > 1000 then table.remove(H.tlog, 1) end
 		end
 		function H.kwCounts()
@@ -5188,11 +5231,11 @@ H.safe("araclar", function()
 		end
 		function H.tlogShow()
 			if #H.tlog == 0 then toast("Kayıt boş") return end
-			local lines = {"Target: " .. tostring(H.tgtName) .. " · " .. #H.tlog .. " mesaj"}
-			for i = math.max(1, #H.tlog - 9), #H.tlog do lines[#lines + 1] = "[" .. H.tlog[i][1] .. "] " .. H.tlog[i][2]:sub(1, 60) end
+			local lines = {("Target: %s · toplam %d mesaj (son 150 gösteriliyor, hepsi dosyada)"):format(tostring(H.tgtName), #H.tlog)}
+			for i = math.max(1, #H.tlog - 149), #H.tlog do lines[#lines + 1] = "[" .. H.tlog[i][1] .. "] " .. H.tlog[i][2] end
 			local full = {}
 			for _, e in ipairs(H.tlog) do full[#full + 1] = "[" .. e[1] .. "] " .. e[2] end
-			showInfo(table.concat(lines, "\n"), table.concat(full, "\n"))
+			H.viewer("Target sohbeti", table.concat(lines, "\n"), table.concat(full, "\n"))
 		end
 
 		local seen, seenN = {}, 0
@@ -5290,7 +5333,8 @@ H.safe("araclar", function()
 			}},
 			{title = "Sohbet Kaydı", rows = {
 				{"stat", "Kayıt sayısı", function() return #H.tlog end},
-				{"btn", "Son 10 Mesajı Göster", function() H.tlogShow() end},
+				{"btn", "Son 150 Mesajı Göster", function() H.tlogShow() end},
+				{"btn", "Kaydı Dosyadan Sil", function() if H.chatWipe then H.chatWipe() end end},
 				{"btn", "Tüm Kaydı Kopyala", function()
 					if #H.tlog == 0 then toast("Kayıt boş") return end
 					local full = {}
@@ -5554,23 +5598,8 @@ H.safe("araclar", function()
 			b.Text = H.diagAll and "Konsol: Hepsi" or "Konsol: Sadece menü"
 		end)
 		rowBtn(r2, "Temizle", 0.5, 0.5, function() H.diagClear() end)
-		local tb = Instance.new("TextBox")
-		tb.Size = UDim2.new(1, 0, 0, 260)
-		tb.LayoutOrder = nextOrder(pg)
-		tb.MultiLine = true
-		tb.TextEditable = false
-		tb.ClearTextOnFocus = false
-		tb.TextWrapped = true
-		tb.TextXAlignment = Enum.TextXAlignment.Left
-		tb.TextYAlignment = Enum.TextYAlignment.Top
-		tb.Font = Enum.Font.Code
-		tb.TextSize = 11
-		tb.TextColor3 = Color3.new(1, 1, 1)
-		tb.Text = H.diagText
-		tb.Parent = pg
-		corner(tb, 8)
-		paint(function() tb.BackgroundColor3 = COL.off end)
-		H.diagBoxes[#H.diagBoxes + 1] = tb
+		local _, lbl = H.makeView(pg, 260, nextOrder(pg), H.diagText)
+		H.diagBoxes[#H.diagBoxes + 1] = lbl
 
 		table.insert(H.TOOLS2, {page = "Teşhis", cards = {
 			{title = "Teşhis", w = 0.32, rows = {
@@ -5582,6 +5611,344 @@ H.safe("araclar", function()
 				{"btn", "Temizle", function() H.diagClear() end},
 			}},
 			{title = "Rapor", w = 0.68, rows = {{"report"}}},
+		}})
+	end)
+
+	--------------------------------------------------------
+	-- v3.8: büyük görüntüleyici, sohbet kaydı (dosyaya), şüpheli oyuncu tespiti
+	--------------------------------------------------------
+	function H.viewer(title, text, copyText)
+		local old = gui:FindFirstChild("_AM_Viewer")
+		if old then old:Destroy() end
+		text = tostring(text)
+		if #text > 15000 then text = "...\n" .. text:sub(-15000) end
+		local f = Instance.new("Frame")
+		f.Name = "_AM_Viewer"
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5, 0.5)
+		f.Size = UDim2.fromOffset(380, 330)
+		f.ZIndex = 60
+		f.Active = true
+		f.Parent = gui
+		corner(f, 12)
+		paint(function() if f.Parent then f.BackgroundColor3 = COL.bg end end)
+		local ttl = Instance.new("TextLabel")
+		ttl.BackgroundTransparency = 1
+		ttl.Position = UDim2.fromOffset(12, 6)
+		ttl.Size = UDim2.new(1, -24, 0, 22)
+		ttl.Font = Enum.Font.GothamBold
+		ttl.TextSize = 14
+		ttl.TextColor3 = Color3.new(1, 1, 1)
+		ttl.TextXAlignment = Enum.TextXAlignment.Left
+		ttl.Text = tostring(title)
+		ttl.Active = true
+		ttl.Parent = f
+		makeDrag(ttl, f)
+		local sf = H.makeView(f, 250, 0, text)
+		sf.Position = UDim2.fromOffset(10, 32)
+		sf.Size = UDim2.new(1, -20, 1, -80)
+		local function b(txt, x, w, cb)
+			local bb = Instance.new("TextButton")
+			bb.Position = UDim2.new(x, 10, 1, -40)
+			bb.Size = UDim2.new(w, -14, 0, 30)
+			bb.Font = Enum.Font.GothamBold
+			bb.TextSize = 13
+			bb.TextColor3 = Color3.new(1, 1, 1)
+			bb.Text = txt
+			bb.Parent = f
+			corner(bb, 8)
+			paint(function() if bb.Parent then bb.BackgroundColor3 = COL.tab end end)
+			bind(bb.Activated, cb)
+		end
+		b("Kopyala", 0, 0.5, function()
+			if typeof(setclipboard) == "function" then
+				pcall(setclipboard, copyText or text)
+				toast("Kopyalandı")
+			else
+				toast("Bu ortamda panoya kopyalama yok")
+			end
+		end)
+		b("Kapat", 0.5, 0.5, function() f:Destroy() end)
+	end
+
+	-- Sohbet kaydını dosyaya yaz (hedef başına en fazla 1000 mesaj, en fazla 20 hedef)
+	H.safe("sohbetkayit", function()
+		local FILE, ATTR = "AdminMenu_rip_chatlog.json", "AM_ChatLog"
+		H.chatStore = H.read(FILE, ATTR) or {}
+		H.chatDirty = false
+		function H.chatSync()
+			if H.chatCur and H.tlog and #H.tlog > 0 then
+				H.chatStore[tostring(H.chatCur)] = {n = H.chatCurName, t = os.time(), m = H.tlog}
+			end
+		end
+		function H.chatSwitch(p)
+			H.chatSync()
+			H.chatCur, H.chatCurName = p.UserId, p.Name
+			H.tlog = {}
+			local e = H.chatStore[tostring(p.UserId)]
+			if e and type(e.m) == "table" then
+				for _, m in ipairs(e.m) do
+					if type(m) == "table" and type(m[1]) == "string" and type(m[2]) == "string" then H.tlog[#H.tlog + 1] = m end
+				end
+			end
+			H.tmsgs = #H.tlog
+			H.chatDirty = true
+		end
+		function H.chatFlush()
+			H.chatSync()
+			local keys = {}
+			for k, v in pairs(H.chatStore) do keys[#keys + 1] = k end
+			if #keys > 20 then
+				table.sort(keys, function(a, b) return (H.chatStore[a].t or 0) < (H.chatStore[b].t or 0) end)
+				for i = 1, #keys - 20 do H.chatStore[keys[i]] = nil end
+			end
+			if H.write(FILE, ATTR, H.chatStore) then H.chatDirty = false end
+		end
+		function H.chatWipe()
+			if H.chatCur then H.chatStore[tostring(H.chatCur)] = nil end
+			H.tlog, H.tmsgs = {}, 0
+			H.chatFlush()
+			toast("Hedefin kaydı dosyadan silindi")
+		end
+		task.spawn(function()
+			while alive do
+				task.wait(15)
+				if H.chatDirty then pcall(H.chatFlush) end
+			end
+		end)
+		gui.Destroying:Connect(function() pcall(H.chatFlush) end)
+	end)
+
+	-- Şüpheli oyuncu tespiti (TAHMİN: davranış sinyalleri; kanıt değildir)
+	H.safe("supheli", function()
+		H.INFO2.susesp = {"Şüpheli ESP", "Şüphelileri kırmızı ve nedenle işaretle"}
+		H.INFO2.susalert = {"Şüpheli Uyarısı", "Biri yüksek şüpheye çıkınca bildir"}
+		H.sus, H.susBoxes = {}, {}
+		local rp2 = RaycastParams.new()
+		rp2.FilterType = Enum.RaycastFilterType.Exclude
+		local op2 = OverlapParams.new()
+		op2.FilterType = Enum.RaycastFilterType.Exclude
+		local function st(p)
+			local e = H.sus[p]
+			if not e then
+				e = {score = 0, why = {}, born = os.clock()}
+				H.sus[p] = e
+			end
+			return e
+		end
+		local function hit(e, reason, w)
+			e.score = math.min(20, e.score + w)
+			e.why[reason] = os.clock()
+		end
+		local function reasons(e)
+			local l = {}
+			for r, t in pairs(e.why) do
+				if os.clock() - t < 60 then l[#l + 1] = r end
+			end
+			table.sort(l)
+			return l
+		end
+		function H.susScore(p) local e = H.sus[p] return e and e.score or 0 end
+		function H.susHigh(p) return not H.isWL(p) and H.susScore(p) >= CFG.susMin end
+		function H.susTag(p)
+			local e = H.sus[p]
+			if not e or e.score < CFG.susMin then return nil end
+			local l = reasons(e)
+			return l[1] and ("[" .. l[1] .. "]") or nil
+		end
+
+		local function sample(p, e, now)
+			local ch = p.Character
+			local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+			local hu = ch and ch:FindFirstChildOfClass("Humanoid")
+			local head = ch and ch:FindFirstChild("Head")
+			if not pr or not hu then
+				e.nochar = e.nochar or now
+				e.last = nil
+				if now - e.nochar > 12 and now - e.born > 15 then hit(e, "karakter yok", 0.3) end
+				return
+			end
+			e.nochar = nil
+			local pos = pr.Position
+			e.lastPos = pos
+			if hu.Health <= 0 then e.last = nil return end
+			if head and (head.Position - pos).Magnitude > CFG.susSplit then hit(e, "gövde ayrık", 0.6) end
+			local fd = workspace.FallenPartsDestroyHeight
+			if pos.Y < fd + 30 or pos.Magnitude > 50000 then hit(e, "çok uzakta/yer altı", 0.6) end
+			local vis, tot = 0, 0
+			for _, d in ipairs(ch:GetChildren()) do
+				if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+					tot += 1
+					if d.Transparency < 0.95 then vis += 1 end
+				end
+			end
+			if tot >= 4 and vis == 0 then hit(e, "görünmez", 0.4) end
+			local last = e.last
+			e.last = {now, pos}
+			if last then
+				local dt2 = math.max(0.05, now - last[1])
+				local d = pos - last[2]
+				local flat = Vector3.new(d.X, 0, d.Z).Magnitude / dt2
+				local seated = hu.SeatPart ~= nil
+				if not seated then
+					if d.Magnitude > 120 then
+						hit(e, "ışınlanma", 1.2)
+					elseif flat > math.max(70, hu.WalkSpeed * 2.2) then
+						hit(e, "hız", 0.5)
+					end
+					rp2.FilterDescendantsInstances = {ch, lp.Character}
+					local below = workspace:Raycast(pos, Vector3.new(0, -10, 0), rp2)
+					if not below and math.abs(pr.AssemblyLinearVelocity.Y) < 3 then
+						e.air = (e.air or 0) + dt2
+						if e.air > 2.5 then hit(e, "uçuş", 0.4) end
+					else
+						e.air = 0
+					end
+					if now - (e.ncT or 0) > 0.6 then
+						e.ncT = now
+						op2.FilterDescendantsInstances = {ch, lp.Character}
+						local inside = false
+						for _, q in ipairs(workspace:GetPartBoundsInBox(CFrame.new(pos), Vector3.new(0.4, 0.4, 0.4), op2)) do
+							if q.CanCollide and q.Anchored and q.Size.Magnitude > 3 then inside = true break end
+						end
+						e.ncn = inside and ((e.ncn or 0) + 1) or 0
+						if e.ncn >= 3 then hit(e, "duvardan geçiş", 0.8) end
+					end
+				end
+				if pr.AssemblyAngularVelocity.Magnitude > 40 then hit(e, "dönme", 0.3) end
+			end
+		end
+
+		function H.susText()
+			local list = {}
+			for p, e in pairs(H.sus) do
+				if p.Parent and e.score >= 0.5 and not H.isWL(p) then list[#list + 1] = {p, e} end
+			end
+			table.sort(list, function(a, b) return a[2].score > b[2].score end)
+			local L = {"TAHMİNİ EXPLOIT/EXECUTOR KULLANANLAR", "(kanıt değil: davranış sinyallerinden tahmin; lag, araç, ışınlanma pedi, admin komutu yanlış alarm verebilir)", ""}
+			for _, it in ipairs(list) do
+				local p, e = it[1], it[2]
+				local lvl = e.score >= CFG.susMin * 2 and "YÜKSEK" or (e.score >= CFG.susMin and "ŞÜPHELİ" or "düşük")
+				L[#L + 1] = ("%s (@%s) skor %.1f %s [%s]"):format(p.DisplayName, p.Name, e.score, lvl, table.concat(reasons(e), ", "))
+			end
+			if #list == 0 then L[#L + 1] = "Şüpheli oyuncu yok." end
+			return table.concat(L, "\n")
+		end
+		function H.susTop()
+			local best, bs = nil, 0
+			for p, e in pairs(H.sus) do
+				if p.Parent and not H.isWL(p) and e.score > bs then best, bs = p, e.score end
+			end
+			return best
+		end
+
+		-- karakteri olmayan/uzakta olanın son konumuna hayalet işaret
+		local ghosts = {}
+		local function dropGhost(p)
+			local g = ghosts[p]
+			if g then pcall(function() g.part:Destroy() g.bb:Destroy() end) ghosts[p] = nil end
+		end
+		gui.Destroying:Connect(function() for p in pairs(ghosts) do dropGhost(p) end end)
+
+		task.spawn(function()
+			local alerted = {}
+			local tick = 0
+			while alive do
+				local now = os.clock()
+				tick += 1
+				for _, p in ipairs(Players:GetPlayers()) do
+					if p ~= lp and not H.isWL(p) then
+						local e = st(p)
+						e.score = math.max(0, e.score - 0.05)
+						pcall(sample, p, e, now)
+						if e.score >= CFG.susMin * 2 then
+							if not alerted[p] then
+								alerted[p] = true
+								if S.susalert then
+									local msg = "Muhtemel exploit: " .. p.Name .. " [" .. table.concat(reasons(e), ", ") .. "]"
+									pushLog(msg)
+									toast(msg)
+								end
+							end
+						elseif e.score < CFG.susMin then
+							alerted[p] = nil
+						end
+						-- hayalet işaret
+						local want = (S.susesp or S.esp) and e.nochar and e.lastPos and now - e.nochar > 4
+						if want then
+							local g = ghosts[p]
+							if not g then
+								local part = Instance.new("Part")
+								part.Name = "_AM_Ghost"
+								part.Anchored = true
+								part.CanCollide = false
+								part.CanQuery = false
+								part.CanTouch = false
+								part.Transparency = 1
+								part.Size = Vector3.one
+								part.Position = e.lastPos
+								part.Parent = workspace
+								local bb = Instance.new("BillboardGui")
+								bb.AlwaysOnTop = true
+								bb.Size = UDim2.fromOffset(220, 22)
+								bb.Adornee = part
+								bb.Parent = gui
+								local t = Instance.new("TextLabel")
+								t.BackgroundTransparency = 1
+								t.Size = UDim2.fromScale(1, 1)
+								t.Font = Enum.Font.GothamBold
+								t.TextSize = 12
+								t.TextColor3 = Color3.fromRGB(255, 190, 60)
+								t.TextStrokeTransparency = 0.4
+								t.Text = p.DisplayName .. " (karakter yok · son konum)"
+								t.Parent = bb
+								ghosts[p] = {part = part, bb = bb}
+							end
+						else
+							dropGhost(p)
+						end
+					end
+				end
+				for p in pairs(H.sus) do
+					if not p.Parent then H.sus[p] = nil alerted[p] = nil dropGhost(p) end
+				end
+				if tick % 5 == 0 then
+					local txt = H.susText()
+					for _, b in ipairs(H.susBoxes) do
+						if b.Parent then b.Text = txt end
+					end
+				end
+				task.wait(0.2)
+			end
+		end)
+
+		table.insert(H.TOOLS, {page = "Şüpheli", cards = {
+			{title = "Tespit", rows = {
+				{"tog", "susesp"},
+				{"tog", "susalert"},
+				{"step", "Şüphe Eşiği (yüksek = 2x)", "susMin", 1, 10, 1},
+				{"step", "Gövde Ayrılık Mesafesi", "susSplit", 6, 40, 2},
+				{"step", "ESP Maks Mesafe (0 = sınırsız)", "espMax", 0, 2000, 100},
+				{"stat", "Şüpheli sayısı", function()
+					local n = 0
+					for p, e in pairs(H.sus) do if p.Parent and e.score >= CFG.susMin and not H.isWL(p) then n += 1 end end
+					return n
+				end},
+				{"btn", "En Şüpheliyi Target Yap", function()
+					local p = H.susTop()
+					if p then H.selSet("t", p) else toast("Şüpheli oyuncu yok") end
+				end},
+				{"btn", "Listeyi Kopyala", function()
+					if typeof(setclipboard) == "function" then pcall(setclipboard, H.susText()) toast("Kopyalandı") else toast("Bu ortamda panoya kopyalama yok") end
+				end},
+				{"btn", "Puanları Sıfırla", function() H.sus = {} toast("Şüphe puanları sıfırlandı") end},
+				{"btn", "Nasıl Çalışır?", function()
+					showInfo("Her oyuncunun davranışı izlenir: gövde ayrılması, yer altı, görünmezlik, ışınlanma, aşırı hız, havada asılı kalma, duvardan geçiş, dönme, karakter yokluğu. Puanlar zamanla azalır. Bu TAHMİNDİR; oyun mekanikleri yanlış alarm verebilir.")
+				end},
+			}},
+			{title = "Tahmini Exploit Kullananlar", w = 2, rows = {
+				{"report", "Şüpheli Listesi", function() return H.susText() end, H.susBoxes},
+			}},
 		}})
 	end)
 
@@ -5606,6 +5973,8 @@ H.safe("araclar", function()
 				elseif k == "stat" then
 					local b = btn(page, row[2] .. ": -", nil, row[2])
 					H.stats[#H.stats + 1] = {b, row[2], row[3]}
+				elseif k == "report" then
+					btn(page, "Büyük Aç: " .. tostring(row[2]), function() H.viewer(row[2], row[3]()) end, tostring(row[2]))
 				elseif k == "plist" then
 					local which = row[2]
 					local b = btn(page, H.selText(which), function(bb) bb.Text = H.selCycle(which) end, "hedef oyuncu sec")
@@ -6003,7 +6372,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
@@ -6268,6 +6637,7 @@ H.m2ok, H.m2err = pcall(function()
 				toastHook("Bu ortamda panoya kopyalama yok")
 			end
 		end), 5)
+		gbtn("Şüpheli Listesi", function() M.show("Şüpheli") end, 9)
 		M.bEspAll = gbtn("Hepsine ESP: kapalı", function()
 			if T.esp then T.esp(not S.esp) end
 			M.refreshSel()
@@ -6388,7 +6758,7 @@ H.m2ok, H.m2err = pcall(function()
 		local _, b1 = card(p, "ESP", 0, 0.5, 0, 1)
 		toggleRow(b1, "esp", 1, false)
 		for i, m in ipairs({{"name", "İsim"}, {"dist", "Mesafe"}, {"hp", "Can"}, {"hl", "Vurgu"},
-			{"box", "Kutu"}, {"tr", "Çizgi"}, {"team", "Takım Kontrolü"}}) do
+			{"box", "Kutu"}, {"tr", "Çizgi"}, {"team", "Takım Kontrolü"}, {"sus", "Şüphe Nedeni"}}) do
 			local function t() return m[2] .. ": " .. (UI.ev[m[1]] and "açık" or "kapalı") end
 			pill(b1, t(), function(b)
 				UI.ev[m[1]] = not UI.ev[m[1]]
@@ -6500,14 +6870,9 @@ H.m2ok, H.m2err = pcall(function()
 						bind(tb.FocusLost, function() row[4](tb.Text) end)
 						H.boxRef[#H.boxRef + 1] = function() tb.Text = tostring(row[3]()) end
 					elseif k == "report" then
-						local rb = mk("TextBox", {
-							Size = UDim2.new(1, -4, 0, 320), BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false,
-							MultiLine = true, TextEditable = false, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
-							TextYAlignment = Enum.TextYAlignment.Top, Font = Enum.Font.Code, TextSize = 11, TextColor3 = WHITE,
-							Text = H.diagText or "", LayoutOrder = ri,
-						}, body)
-						corner(rb, 10)
-						H.diagBoxes[#H.diagBoxes + 1] = rb
+						local _, rl = H.makeView(body, 320, ri, row[3] and row[3]() or H.diagText or "")
+						local boxes = row[4] or H.diagBoxes
+						boxes[#boxes + 1] = rl
 					elseif k == "graph" then
 						local gf = mk("Frame", {Size = UDim2.new(1, -4, 0, 40), BackgroundColor3 = FIELD, BorderSizePixel = 0, LayoutOrder = ri}, body)
 						corner(gf, 8)
