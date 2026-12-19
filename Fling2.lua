@@ -148,7 +148,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9"
+H.VER = "3.9.1"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -1232,6 +1232,18 @@ end
 local inVoid, voidOrigin, voidPlat, voidTok = false, nil, nil, 0
 local counter = {} -- Counterattack durumu (phase: nil | "away" | "check")
 
+-- void'dayken eski bölgeyi akışta tut: oyuncular/harita yükten çıkmasın
+function H.keepStream(pos, secs)
+	if not workspace.StreamingEnabled then return end
+	task.spawn(function()
+		local t0 = os.clock()
+		while alive and os.clock() - t0 < secs and (inVoid or os.clock() - t0 < 0.9) do
+			pcall(function() workspace:RequestStreamAroundAsync(pos, 0.5) end)
+			task.wait(0.2)
+		end
+	end)
+end
+
 local function platY()
 	local fd = workspace.FallenPartsDestroyHeight
 	return (fd > -1e5) and (fd + 250) or -400
@@ -1274,6 +1286,7 @@ local function voidGo(timed, reason)
 	local origin = r.CFrame
 	if not groundBelow(origin) and lastSafe then origin = lastSafe end -- zemin yoksa son güvenli nokta
 	voidOrigin = origin
+	H.keepStream(origin.Position, math.min(CFG.voidStay + 2, 20))
 	local plat = Instance.new("Part")
 	plat.Name = "_AM_VoidPlat"
 	plat.Anchored = true
@@ -1315,6 +1328,7 @@ function H.voidV2()
 
 	voidOrigin = r.CFrame
 	if not groundBelow(voidOrigin) and lastSafe then voidOrigin = lastSafe end
+	H.keepStream(voidOrigin.Position, 3)
 	inVoid = true -- anti-TP / anti-void geri çekmesin
 	voidTok += 1
 	local my = voidTok
@@ -3824,6 +3838,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.1", "2026-12-19", {
+		"Void v2 sonrası herkesin kaybolması: eski bölge void sırasında akışta tutulur, dönüşte kayıp oyuncu teşhisi + otomatik kurtarma",
+		"Eşya.anti / Dev-Lag anti: akışla yeniden yüklenen oyuncu parçalarını eşya/ağır sanma hatası düzeltildi",
+		"Merkez: Kayıp Oyuncuları Kurtar + Void Sonrası Kayıp Raporu (ayrıntılı rapora da eklenir)",
+	}},
 	{"3.9", "2026-12-19", {
 		"Eşya.anti: yere konan eşya spamı (etrafı kapatma, üstüne koyma) etkisiz + gizli",
 		"Dev/Lag Anti ve Ateş Anti: ağır/dev avatar, FPS çökerse otomatik kalkan, ateş/patlama spamı",
@@ -6390,6 +6409,7 @@ H.safe("araclar", function()
 								tlog(("%s: ışınlandı (%s, deneme %d, %.1f sn)"):format(name, src, attempt, os.clock() - t0))
 								toast("Işınlandı: " .. p.DisplayName .. (src == "son konum" and " (son konum)" or ""))
 								tpGrace = math.max(tpGrace, 1)
+								H.tpDoneT = os.clock()
 								return
 							end
 							reason = "sunucu konumu geri aldı (reddetti)"
@@ -6420,13 +6440,14 @@ H.safe("araclar", function()
 		local function owned(i)
 			local m = i
 			while m and m ~= workspace do
-				if m:IsA("Model") and Players:GetPlayerFromCharacter(m) then return true end
+				if m:IsA("Accessory") then return true end
+				if m:IsA("Model") and (Players:GetPlayerFromCharacter(m) or Players:FindFirstChild(m.Name) or m:FindFirstChildOfClass("Humanoid")) then return true end
 				m = m.Parent
 			end
 			return false
 		end
 		local function neutral(part)
-			if H.esya.orig[part] or not part.Parent then return end
+			if H.esya.orig[part] or not part.Parent or os.clock() < (H.noHideUntil or 0) then return end
 			H.esya.orig[part] = {part.CanCollide, part.CanTouch}
 			part.CanCollide = false
 			part.CanTouch = false
@@ -6480,7 +6501,7 @@ H.safe("araclar", function()
 		bind(RS.Heartbeat, function(dt)
 			acc += dt
 			frames += 1
-			if acc >= 1 then H.dev.fps = frames / acc acc, frames = 0, 0 end
+			if acc >= 1 then H.dev.fps = (os.clock() < (H.calmAfter or 0)) and 60 or (frames / acc) acc, frames = 0, 0 end
 		end)
 		local function unhide(p)
 			for inst, o in pairs(H.dev.hid) do
@@ -6541,7 +6562,7 @@ H.safe("araclar", function()
 						local d = cache[p]
 						local giant = false
 						local okS, size = pcall(function() return d.char:GetExtentsSize() end)
-						if okS and size.Y > CFG.giantY then giant = true end
+						if okS and d.root and size.Y > CFG.giantY and os.clock() > (H.calmAfter or 0) then giant = true end
 						local heavy = n > CFG.devParts or nfx > 40 or giant
 						if not heavy and H.dev.shield and i <= 3 and n > 60 then heavy = true end
 						if heavy then
@@ -6600,7 +6621,7 @@ H.safe("araclar", function()
 			return false
 		end
 		local function kill(i)
-			if H.fire.orig[i] ~= nil or not i.Parent then return end
+			if H.fire.orig[i] ~= nil or not i.Parent or os.clock() < (H.noHideUntil or 0) then return end
 			if i:IsA("Explosion") then
 				H.fire.orig[i] = {i.Visible}
 				i.Visible = false
@@ -6816,6 +6837,8 @@ H.safe("araclar", function()
 			for i = math.max(1, #logs - 29), #logs do add(logs[i]) end
 			sec("IŞINLANMA GÜNLÜĞÜ")
 			add(H.tpLogText and H.tpLogText() or "-")
+			sec("VOID/IŞINLANMA SONRASI KAYIP TEŞHİSİ")
+			add(H.vanishText and H.vanishText() or "-")
 			sec("ŞÜPHELİLER")
 			add(H.susText and H.susText() or "-")
 			sec("DEV/LAG")
@@ -6840,6 +6863,111 @@ H.safe("araclar", function()
 			toast(saved and ("Rapor kaydedildi: " .. file) or "Rapor panoya kopyalandı (dosya yazılamadı)")
 			H.viewer("Ayrıntılı rapor", text)
 		end
+	end)
+
+	-- Kayıp oyuncu kurtarma: void/ışınlanma sonrası oyuncular görünmezse nedenini bul, menü gizlediyse geri aç, akışı iste
+	H.safe("kurtar", function()
+		H.vanish = {log = {}}
+		local function addLog(s)
+			local t = H.vanish.log
+			t[#t + 1] = ("[%s] %s"):format(os.date("%H:%M:%S"), s)
+			if #t > 60 then table.remove(t, 1) end
+		end
+		function H.vanishText()
+			if #H.vanish.log == 0 then return "Henüz void/ışınlanma sonrası kontrol yapılmadı." end
+			return table.concat(H.vanish.log, "\n")
+		end
+		local function snap(tag)
+			local streaming = workspace.StreamingEnabled
+			local bad, total, reqs = {}, 0, 0
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					total += 1
+					local ch = p.Character
+					local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+					local inWs = ch and ch:IsDescendantOf(workspace)
+					local parts, hidLTM, hidTr = 0, 0, 0
+					local why
+					if ch and inWs then
+						for _, d in ipairs(ch:GetDescendants()) do
+							if d:IsA("BasePart") then
+								parts += 1
+								if d.LocalTransparencyModifier >= 0.9 then hidLTM += 1 end
+								if d.Transparency >= 0.95 then hidTr += 1 end
+							end
+						end
+					end
+					if not ch then
+						why = "karakter yok (akış dışı / yüklenmedi)"
+					elseif not inWs then
+						why = "karakter workspace dışında"
+					elseif not pr then
+						why = "HumanoidRootPart yok (tam yüklenmedi)"
+					elseif hidLTM > 0 then
+						why = ("YEREL GİZLEME (%d/%d parça) -> geri açıldı"):format(hidLTM, parts)
+						for _, d in ipairs(ch:GetDescendants()) do
+							if d:IsA("BasePart") and d.LocalTransparencyModifier >= 0.9 then
+								d.LocalTransparencyModifier = 0
+								if H.dev then H.dev.hid[d] = nil end
+								local o = H.esya and H.esya.orig[d]
+								if o then d.CanCollide, d.CanTouch = o[1], o[2] H.esya.orig[d] = nil end
+							end
+						end
+						if H.dev then H.dev.heavy[p] = nil end
+					elseif parts > 1 and hidTr >= parts - 1 then
+						why = "oyuncunun kendisi görünmez (Transparency) — oyun/hile"
+					end
+					if why then
+						bad[#bad + 1] = p.Name .. ": " .. why
+						local sn = H.seen and H.seen[p]
+						if (not pr) and streaming and S.streamassist and sn and sn.pos and reqs < 3 then
+							reqs += 1
+							local pos = sn.pos
+							task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end) end)
+						end
+					end
+				end
+			end
+			local on = {}
+			for _, k in ipairs({"esyaanti", "devlaganti", "antidev", "antifling", "antifling2", "anticlickfling", "antilag"}) do
+				if S[k] then on[#on + 1] = k end
+			end
+			addLog(("%s · akış %s · %d oyuncu, %d sorunlu · açık: %s"):format(tag, streaming and "AÇIK" or "kapalı", total, #bad, #on > 0 and table.concat(on, ",") or "-"))
+			for _, b in ipairs(bad) do addLog("   " .. b) end
+			return bad
+		end
+		function H.vanishFix(tag)
+			H.noHideUntil = os.clock() + 20
+			H.calmAfter = math.max(H.calmAfter or 0, os.clock() + 15)
+			return snap(tag or "elle kontrol")
+		end
+		local prev, lastTp = false, 0
+		task.spawn(function()
+			while alive do
+				task.wait(0.1)
+				local trig
+				if prev and not inVoid then trig = "void dönüşü" end
+				prev = inVoid
+				if H.tpDoneT and H.tpDoneT ~= lastTp then lastTp = H.tpDoneT trig = trig or "ışınlanma" end
+				if trig then
+					H.calmAfter = math.max(H.calmAfter or 0, os.clock() + 15)
+					H.noHideUntil = os.clock() + 15
+					task.spawn(function()
+						local waited, bad = 0, {}
+						for _, at in ipairs({0.5, 2, 5, 9}) do
+							task.wait(at - waited)
+							waited = at
+							if not alive then return end
+							bad = H.vanishFix(trig .. " +" .. at .. "sn")
+							if at == 5 and #bad > 0 then
+								toast(("%s sonrası %d oyuncu görünmüyor, kurtarma deneniyor (Merkez > Kayıp Raporu)"):format(trig, #bad))
+							end
+						end
+						if #bad > 0 then toast("Hâlâ görünmeyen oyuncu var: " .. #bad .. " (nedenleri Kayıp Raporu'nda)") end
+					end)
+				end
+			end
+		end)
 	end)
 
 	-- Sayfalar (Menü 1 ızgara + Menü 2 sekmeleri)
@@ -6882,6 +7010,13 @@ H.safe("araclar", function()
 					toast(("Yeniden denendi: %d düzeldi, %d hâlâ hatalı"):format(n, left))
 				end},
 				{"btn", "Ayrıntılı Rapor (Dışa Aktar)", function() if H.reportExport then H.reportExport() end end},
+				{"btn", "Kayıp Oyuncuları Kurtar (şimdi)", function()
+					if H.vanishFix then
+						local bad = H.vanishFix("elle kurtarma")
+						toast(#bad == 0 and "Herkes görünür durumda" or ("%d oyuncu sorunlu, rapora bak"):format(#bad))
+					end
+				end},
+				{"btn", "Void Sonrası Kayıp Raporu", function() H.viewer("Kayıp oyuncu raporu", H.vanishText and H.vanishText() or "-") end},
 			}},
 		}})
 		table.insert(H.TOOLS, {page = "Arkadaş", cards = {
