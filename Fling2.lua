@@ -65,6 +65,7 @@ local CFG = {
 	fireRate  = 12,   -- Ateş anti: 1 sn içinde bu kadar yeni efekt = spam
 	tpTries   = 3,    -- doğrulamalı ışınlanma: deneme sayısı
 	tpTimeout = 6,    -- doğrulamalı ışınlanma: zaman aşımı (sn)
+	tpSearch  = 45,   -- yüklü olmayan hedefi haritada arama süresi (sn)
 	espMax    = 0,    -- ESP en fazla bu mesafede (0 = sınırsız)
 	flingDv   = 100,  -- tek karede bu kadar ani hız değişimi = fling darbesi (+ yürüme hızı)
 	clickJump = 30,   -- Click fling: tek karede bu kadar sıçrayıp yanıma gelen
@@ -148,7 +149,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.1"
+H.VER = "3.9.2"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3838,6 +3839,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.2", "2026-12-19", {
+		"Işınlanma: bu istemcide yüklü olmayan oyuncuya da gidilir; harita doğma noktaları ve ızgara üzerinden akış taraması yapılır (tekrar basmak iptal eder)",
+	}},
 	{"3.9.1", "2026-12-19", {
 		"Void v2 sonrası herkesin kaybolması: eski bölge void sırasında akışta tutulur, dönüşte kayıp oyuncu teşhisi + otomatik kurtarma",
 		"Eşya.anti / Dev-Lag anti: akışla yeniden yüklenen oyuncu parçalarını eşya/ağır sanma hatası düzeltildi",
@@ -6349,11 +6353,86 @@ H.safe("araclar", function()
 			if #H.tpLog == 0 then return "Henüz ışınlanma yok." end
 			return table.concat(H.tpLog, "\n")
 		end
+		-- Hedef bu istemcide yüklü değilse: haritada akış isteği göndererek bul (bilinen konumlar, doğma noktaları, ızgara)
+		function H.locatePlayer(p)
+			H.seen = H.seen or {}
+			local function found()
+				local ch = p.Character
+				local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+				if pr and pr.Parent then
+					local sn = H.seen[p]
+					if not sn then sn = {} H.seen[p] = sn end
+					sn.pos, sn.t, sn.ok, sn.miss = pr.Position, os.clock(), true, nil
+					return true
+				end
+				return false
+			end
+			if found() then return true end
+			local mr = root()
+			local origin = mr and mr.Position or Vector3.zero
+			local pts, keys = {}, {}
+			local function add(v)
+				local k = math.floor(v.X / 150) .. "," .. math.floor(v.Z / 150)
+				if keys[k] then return end
+				keys[k] = true
+				pts[#pts + 1] = Vector3.new(v.X, origin.Y, v.Z)
+			end
+			-- 1) bilinen konumlar
+			local mine = H.seen[p]
+			if mine and mine.pos then add(mine.pos) end
+			for _, s in pairs(H.seen) do if s.pos then add(s.pos) end end
+			-- 2) doğma noktaları + harita sınırı
+			local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
+			local n, sp, cnt = 0, 0, 0
+			for _, d in ipairs(workspace:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local v = d.Position
+					if math.abs(v.X) < 20000 and math.abs(v.Z) < 20000 then
+						minX, maxX = math.min(minX, v.X), math.max(maxX, v.X)
+						minZ, maxZ = math.min(minZ, v.Z), math.max(maxZ, v.Z)
+					end
+					if d:IsA("SpawnLocation") and sp < 12 then add(d.Position) sp += 1 end
+					cnt += 1
+					if cnt >= 30000 then break end
+				end
+			end
+			if minX == math.huge then minX, maxX, minZ, maxZ = origin.X - 2000, origin.X + 2000, origin.Z - 2000, origin.Z + 2000 end
+			-- 3) ızgara (bana yakın olandan uzağa)
+			local radius = 1024
+			pcall(function() radius = workspace.StreamingTargetRadius end)
+			local step = math.max(300, radius * 0.9)
+			local grid = {}
+			local x = minX
+			while x <= maxX + step * 0.5 and #grid < 200 do
+				local z = minZ
+				while z <= maxZ + step * 0.5 and #grid < 200 do
+					grid[#grid + 1] = Vector3.new(x, origin.Y, z)
+					z += step
+				end
+				x += step
+			end
+			table.sort(grid, function(a, b) return (a - origin).Magnitude < (b - origin).Magnitude end)
+			for _, g in ipairs(grid) do add(g) end
+			local total = math.min(#pts, 60)
+			local t0 = os.clock()
+			for i = 1, total do
+				if H.tpCancel or not p.Parent or os.clock() - t0 > CFG.tpSearch then break end
+				local pt = pts[i]
+				pcall(function() workspace:RequestStreamAroundAsync(pt, 1.5) end)
+				for _ = 1, 3 do
+					if found() then return true end
+					task.wait(0.15)
+				end
+				if i % 10 == 0 then toast(("Aranıyor… %d/%d"):format(i, total)) end
+			end
+			return found()
+		end
 		function H.tpToPlayer(p)
-			if H.tpBusy then toast("Işınlanma sürüyor, bekle…") return end
+			if H.tpBusy then H.tpCancel = true toast("İptal ediliyor…") return end
 			if not p or not p.Parent then toast("Oyuncu bulunamadı") return end
 			if not root() then toast("Işınlanma: karakterin yok") return end
 			H.tpBusy = true
+			H.tpCancel = false
 			task.spawn(function()
 				local name = p.Name
 				local t0 = os.clock()
@@ -6368,8 +6447,25 @@ H.safe("araclar", function()
 					end
 					local cf, src = dest()
 					if not cf then
-						tlog(name .. ": hedef karakteri/konumu yok (HumanoidRootPart bulunamadı)")
-						toast("Işınlanma başarısız: hedefin karakteri ve son konumu yok")
+						if workspace.StreamingEnabled then
+							toast("Hedef yüklü değil, haritada aranıyor… (tekrar bas = iptal)")
+							tlog(name .. ": hedef yüklü değil, akış taraması başlıyor")
+							if H.locatePlayer(p) then
+								tlog(name .. ": tarama ile bulundu")
+								cf, src = dest()
+							end
+						else
+							for _ = 1, 20 do
+								task.wait(0.25)
+								cf, src = dest()
+								if cf then break end
+							end
+						end
+					end
+					if not cf then
+						local why = H.tpCancel and "iptal edildi" or (workspace.StreamingEnabled and "hedef haritada bulunamadı (çok uzak, ölü veya karakteri yok)" or "hedefin karakteri yok")
+						tlog(name .. ": " .. why)
+						toast("Işınlanma başarısız: " .. why)
 						return
 					end
 					H.tpQuiet = os.clock() + 8
