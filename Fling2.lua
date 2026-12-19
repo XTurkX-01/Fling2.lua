@@ -58,6 +58,13 @@ local CFG = {
 	glideFall = 20,   -- Süzül: bu düşme hızını geçmez
 	susMin    = 3,    -- şüphe puanı eşiği (2 katı = yüksek)
 	susSplit  = 12,   -- baş ile gövde arası bu kadar açılırsa "gövde ayrık"
+	esyaR     = 20,   -- Eşya.anti: bu yarıçaptaki yeni parçalar izlenir
+	esyaTrig  = 6,    -- Eşya.anti: 2 sn içinde bu kadar yeni parça = spam
+	devParts  = 140,  -- Dev/Lag anti: bir karakterde bu kadar parçadan fazlası "ağır"
+	devFps    = 20,   -- Dev/Lag anti: FPS bunun altına düşerse kalkan
+	fireRate  = 12,   -- Ateş anti: 1 sn içinde bu kadar yeni efekt = spam
+	tpTries   = 3,    -- doğrulamalı ışınlanma: deneme sayısı
+	tpTimeout = 6,    -- doğrulamalı ışınlanma: zaman aşımı (sn)
 	espMax    = 0,    -- ESP en fazla bu mesafede (0 = sınırsız)
 	flingDv   = 100,  -- tek karede bu kadar ani hız değişimi = fling darbesi (+ yürüme hızı)
 	clickJump = 30,   -- Click fling: tek karede bu kadar sıçrayıp yanıma gelen
@@ -74,11 +81,13 @@ local FLAGS = {
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
 	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
+	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "invis", "friendon",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 	"antiattach", "antifreeze", "antislow", "antidev", "antilag",
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam", "anticarmax", "antifling2", "anticlickfling",
+	"esyaanti", "devlaganti", "atesanti",
 }
 local NOSAVE = {fly = true, voidhold = true, parrot = true} -- kaydedilmeyen anahtarlar
 
@@ -88,6 +97,7 @@ S.quickbar, S.toast, S.counterbtn = true, true, true
 S.v2btn, S.hud = true, true
 S.avatarwatch, S.clock = true, true
 S.kwalert, S.friendnote, S.targetlog, S.susalert = true, true, true, true
+S.streamassist, S.esyahide, S.friendon = true, true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -118,7 +128,7 @@ local function flag(key, msg)
 	logs[#logs + 1] = ("[%s] %s"):format(os.date("%H:%M:%S"), text)
 	if #logs > 80 then table.remove(logs, 1) end
 	if logHook then logHook(logs[#logs]) end
-	if toastHook then toastHook(text) end
+	if toastHook then toastHook(text, "flag") end
 end
 
 local function pushLog(text)
@@ -138,7 +148,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.8"
+H.VER = "3.9"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -172,7 +182,9 @@ pcall(function()
 		end
 	end)
 end)
+H.safeFns = {}
 function H.safe(name, fn)
+	H.safeFns[name] = fn
 	local ok, e = pcall(fn)
 	if ok then H.mods += 1 end
 	if not ok then
@@ -182,6 +194,21 @@ function H.safe(name, fn)
 		if pushLog then pcall(pushLog, name .. " hatası: " .. tostring(e)) end
 	end
 	return ok
+end
+function H.retryFailed()
+	local list, n = {}, 0
+	for _, nm in ipairs(H.fails) do list[#list + 1] = nm end
+	H.fails = {}
+	for _, nm in ipairs(list) do
+		local fn = H.safeFns[nm]
+		if fn and H.safe(nm, fn) then n += 1 H.errtxt[nm] = nil end
+	end
+	return n, #H.fails
+end
+function H.tpToPlayer(p)
+	local r = root()
+	local tr = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+	if r and tr then tpGrace = 1.5 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = tr.CFrame * CFrame.new(0, 0, 4) end
 end
 -- Menü 2 / diğer bloklar çökerse çağrılar boşa düşsün diye yedek tanımlar
 H.INFO, H.NOTES = {}, ""
@@ -1192,6 +1219,9 @@ local function showInfo(text, copyText)
 	infoCopy = copyText or text
 	info.Visible = true
 end
+function H.showNotes()
+	if H.viewer then H.viewer("Güncelleme geçmişi", H.NOTES) else showInfo(H.NOTES) end
+end
 
 ------------------------------------------------------------
 -- VOID SİSTEMİ (Anti-Bang)
@@ -1500,7 +1530,7 @@ rebuildPos = function()
 		rowLabel(row, 0.5).Text = e.name
 		rowBtn(row, "Git", 0.5, 0.25, function()
 			local r = root()
-			if r then tpGrace = 0.5 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = e.cf end
+			if r then tpGrace = 1.5 fallGuard = 2 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = e.cf end
 		end)
 		rowBtn(row, "Sil", 0.75, 0.25, function() table.remove(positions, idx) rebuildPos() end)
 	end
@@ -1524,14 +1554,50 @@ local muted, spam = {}, {}
 
 local function spectate(p)
 	local cam = workspace.CurrentCamera
+	H.specTok = (H.specTok or 0) + 1
+	local my = H.specTok
 	if specTarget == p or not p then
 		specTarget = nil
+		if H.specPart then H.specPart:Destroy() H.specPart = nil end
 		local h = hum()
 		if cam and h then cam.CameraSubject = h end
 		return
 	end
-	local th = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-	if th and cam then specTarget = p cam.CameraSubject = th end
+	specTarget = p
+	local function attach()
+		cam = workspace.CurrentCamera
+		if not cam then return end
+		local th = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if th then
+			if cam.CameraSubject ~= th then cam.CameraSubject = th end
+			return
+		end
+		local sn = H.seen and H.seen[p]
+		if sn and sn.pos then
+			if not H.specPart then
+				local part = Instance.new("Part")
+				part.Name = "_AM_SpecPart"
+				part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
+				part.Transparency = 1
+				part.Size = Vector3.one
+				part.Parent = workspace
+				H.specPart = part
+			end
+			H.specPart.Position = sn.pos
+			cam.CameraSubject = H.specPart
+		end
+	end
+	attach()
+	if not (p.Character and p.Character:FindFirstChildOfClass("Humanoid")) and not (H.seen and H.seen[p]) then
+		toastHook("İzleme: hedefin konumu henüz bilinmiyor")
+	end
+	task.spawn(function()
+		while alive and specTarget == p and H.specTok == my do
+			task.wait(0.5)
+			if not p.Parent then spectate(nil) break end
+			pcall(attach)
+		end
+	end)
 end
 
 rebuildPlayers = function()
@@ -1544,11 +1610,7 @@ rebuildPlayers = function()
 		local row = newRow(PP)
 		local lbl = rowLabel(row, 0.4)
 		lbl.Text = p.Name
-		rowBtn(row, "Git", 0.4, 0.15, function()
-			local r = root()
-			local tr = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-			if r and tr then tpGrace = 0.5 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = tr.CFrame * CFrame.new(0, 0, 4) end
-		end)
+		rowBtn(row, "Git", 0.4, 0.15, function() H.tpToPlayer(p) end)
 		rowBtn(row, "İzle", 0.55, 0.15, function(b)
 			spectate(p)
 			b.Text = (specTarget == p) and "Bırak" or "İzle"
@@ -3117,6 +3179,7 @@ do
 -- HEARTBEAT MODÜLLERİ (her biri ayrı pcall: biri çökerse diğerleri sürer)
 ------------------------------------------------------------
 local mods = {}
+H.modList = mods
 local function addMod(name, fn) mods[#mods + 1] = {name, fn} end
 local ctx = {}
 local errSeen = {}
@@ -3177,7 +3240,7 @@ addMod("antitp", function(x)
 end)
 
 addMod("antifling", function(x)
-	if S.antifling and not x.hit and not S.fly and not x.seated and not inVoid then
+	if S.antifling and not x.hit and not S.fly and not x.seated and not inVoid and tpGrace <= 0 then
 		local v, w = x.v, x.w
 		if x.flat > CFG.flingLin or v.Y > CFG.flingUp or w.Magnitude > CFG.flingAng then
 			x.r.AssemblyLinearVelocity = Vector3.zero
@@ -3190,7 +3253,7 @@ addMod("antifling", function(x)
 end)
 
 addMod("antivoid", function(x)
-	if S.antivoid and not x.hit and not inVoid and lastSafe and x.r.Position.Y < x.voidY then
+	if S.antivoid and not x.hit and not inVoid and tpGrace <= 0 and lastSafe and x.r.Position.Y < x.voidY then
 		x.r.AssemblyLinearVelocity = Vector3.zero
 		x.r.AssemblyAngularVelocity = Vector3.zero
 		x.r.CFrame = lastSafe + Vector3.new(0, 3, 0)
@@ -3439,11 +3502,22 @@ addMod("antifling2", function(x)
 				p.CanCollide = false
 				colOrig[p] = true
 			end
-			local rel = p.Position - pos
-			if rel.Y > 0.8 and math.abs(rel.X) < 4 and math.abs(rel.Z) < 4 then head = true end
 			if p.AssemblyAngularVelocity.Magnitude > CFG.flingAng * 2 or p.AssemblyLinearVelocity.Magnitude > CFG.flingLin then
 				H.cfBlack[pl] = now + CFG.clickHold
 			end
+		end
+	end
+	-- gerçekten tepemde mi? (kök parçası kafamın üstünde ve neredeyse tam üstümde, 0.3 sn boyunca)
+	local dtt = now - (H.a2last or now)
+	H.a2last = now
+	H.hs = H.hs or {}
+	for pl, d in pairs(cache) do
+		local pr = d.root
+		if pr and pr.Parent and not H.isWL(pl) then
+			local rel = pr.Position - pos
+			local over = rel.Y > 3.2 and Vector3.new(rel.X, 0, rel.Z).Magnitude < 2.2
+			H.hs[pl] = over and ((H.hs[pl] or 0) + dtt) or 0
+			if H.hs[pl] > 0.3 then head = true end
 		end
 	end
 	if head then
@@ -3523,7 +3597,7 @@ end)
 
 -- ANTI-BANG: arkada/yanda sürekli yapışık duran oyuncuyu algıla -> void'e geç
 addMod("antibang", function(x)
-	if not S.antibang or inVoid or x.seated then return end
+	if not S.antibang or inVoid or x.seated or os.clock() < (H.tpQuiet or 0) then return end
 	bangAcc += x.dt
 	if bangAcc < 0.1 then return end
 	local dt = bangAcc
@@ -3580,11 +3654,27 @@ bind(RS.Heartbeat, function(dt)
 	ctx.hit = false
 
 	for _, m in ipairs(mods) do
-		local ok, err = pcall(m[2], ctx)
-		if not ok and not errSeen[m[1]] then
-			errSeen[m[1]] = true
-			warn("[AdminMenu] modül hatası (" .. m[1] .. "): " .. tostring(err))
-			flag("hata_" .. m[1], "Modül hatası: " .. m[1])
+		if not (m.off and os.clock() < m.off) then
+			local ok, err = pcall(m[2], ctx)
+			if ok then
+				m.bad = 0
+			else
+				m.bad = (m.bad or 0) + 1
+				m.errs = (m.errs or 0) + 1
+				m.last = tostring(err)
+				if not errSeen[m[1]] then
+					errSeen[m[1]] = true
+					warn("[AdminMenu] modül hatası (" .. m[1] .. "): " .. tostring(err))
+					flag("hata_" .. m[1], "Modül hatası: " .. m[1])
+				end
+				-- otomatik kurtarma: art arda 3 hata = 15 sn dinlendir, 4. kez de olursa tamamen kapat
+				if m.bad >= 3 then
+					m.bad = 0
+					m.cut = (m.cut or 0) + 1
+					m.off = (m.cut >= 4) and math.huge or (os.clock() + 15)
+					flag("kurtarma_" .. m[1], "Modül geçici durduruldu: " .. m[1] .. " (diğerleri çalışıyor)")
+				end
+			end
 		end
 	end
 	prevCF = r.CFrame
@@ -3733,20 +3823,40 @@ H.safe("veri", function()
 	end
 end)
 
-H.NOTES = "Admin Menü v" .. H.VER .. " · Yenilikler\n"
-	.. "• Menü 1 / Menü 2 geçişi (Ayar)\n"
-	.. "• Bildirim yığını, animasyonlar, hareketli arka plan\n"
-	.. "• Slider + sayı kutusu (Menü 2), uzun basınca açıklama\n"
-	.. "• ESP: isim, mesafe, can, kutu, vurgu, çizgi, takım, renk\n"
-	.. "• Whitelist / Yoksay listesi, profil yöneticisi\n"
-	.. "• Anti-Araç Maks, avatar kopya uyarısı, saat, alt bar\n"
-	.. "• Eklenti API: slider, input, dropdown, players, esp, emit/listen\n"
-	.. "• v3.3: 5 yeni tema, parçacıklı arka plan, yedek yuvaları, 3 yeni hazır eklenti\n"
-	.. "• v3.8: Şüpheli sekmesi (tahmini exploit tespiti), ESP geliştirmeleri, Target sohbeti 150 mesaj + dosyaya kayıt\n"
-	.. "• v3.7: Anti-Click Fling, Anti-Fling v2, daha sağlam Anti-Fling, RGB/gölge, Teşhis sekmesi\n"
-	.. "• v3.6: açılış ekranı (kale logo, RGB çerçeve), yüklenemeyen modül uyarısı\n"
-	.. "• v3.5: Target (seçilen kişinin sohbet kaydı + anahtar kelime sayımı) ve Parrot (yazdığını taklit) sekmeleri\n"
-	.. "• v3.4: Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, denetleyici, Remote listesi, sohbet uyarısı, mağaza, ses"
+H.CHANGES = {
+	{"3.9", "2026-12-19", {
+		"Eşya.anti: yere konan eşya spamı (etrafı kapatma, üstüne koyma) etkisiz + gizli",
+		"Dev/Lag Anti ve Ateş Anti: ağır/dev avatar, FPS çökerse otomatik kalkan, ateş/patlama spamı",
+		"ESP v2 (Avcı): görünmez ve karakteri olmayanları son konumuyla gösterir; void v2 sonrası kaybolma düzeltildi (Akış Yardımcısı)",
+		"Işınlanma doğrulaması: karakter/HRP kontrolü, akış isteği, deneme/zaman aşımı, geri alma tespiti, günlük; ışınlanırken anti'ler susar",
+		"Anti-Fling v2: yanında duranı 'kafaya çıktı' sanma hatası düzeltildi",
+		"İzleme: karakteri yüklenmeyen oyuncuyu son konumundan izler",
+		"Yeni bildirim sistemi: renkli, tekrar sayaçlı, dokununca kapanır, koruma bildirimleri sınırlı",
+		"Koruma Merkezi (Merkez sekmesi), otomatik modül kurtarma, ayrıntılı rapor dışa aktarma",
+		"Arkadaş sekmesi: çevrimiçi arkadaşlar, hangi oyunda, ne zamandır",
+		"Yerel görünmezlik (sadece senin ekranında), RGB 'Her Yer' modu, güncelleme geçmişi",
+	}},
+	{"3.8", "2026-12-19", {"Şüpheli sekmesi (tahmini exploit tespiti)", "Target sohbeti 150 mesaj + dosyaya kayıt", "ESP: şüpheli nedeni, maks mesafe"}},
+	{"3.7", "2026-12-18", {"Anti-Click Fling, Anti-Fling v2, güçlendirilmiş Anti-Fling", "RGB çerçeve/yazı + gölge", "Teşhis sekmesi"}},
+	{"3.6", "2026-12-18", {"Açılış ekranı (kale logo, RGB çerçeve)", "Yüklenemeyen modül uyarısı"}},
+	{"3.5", "2026-12-18", {"Target (sohbet kaydı + anahtar kelime) ve Parrot sekmeleri"}},
+	{"3.4", "2026-12-18", {"Araçlar + Oyun sekmeleri: widget, makro, rota, emote, sunucu atlama, AFK, Remote listesi, eklenti mağazası, ses", "Fly ivmelenme, Menü 2 güzelleştirme"}},
+	{"3.3", "2026-12-17", {"5 yeni tema (toplam 10), parçacıklı arka plan", "Yedek yuvaları, 3 yeni hazır eklenti"}},
+	{"3.2", "2026-12-17", {"Menü 2 ve Menü 1/2 geçişi", "ESP sistemi, whitelist/yoksay, profiller, bildirim yığını", "Anti-Araç Maks, avatar kopya uyarısı, eklenti API genişlemesi"}},
+	{"3.1", "2026-12-17", {"Void v2 ekran butonu, HUD, Anti-Seat Fling", "Eklenti kütüphanesi, paylaşım, izinler"}},
+	{"3.0", "2026-12-16", {"Eklenti (+) sekmesi, tuş atama, oyun başına ayar", "İçe/dışa aktarma, mobil arayüz"}},
+	{"2.2", "2026-12-14", {"Void v2 eklendi"}},
+}
+do
+	local nl = {"Admin Menü · güncelleme geçmişi (şimdiki sürüm " .. H.VER .. ")", ""}
+	for i, c in ipairs(H.CHANGES) do
+		local prev = H.CHANGES[i + 1]
+		nl[#nl + 1] = ("GÜNCELLEME %s → %s  (%s)"):format(prev and prev[1] or "ilk", c[1], c[2])
+		for _, l in ipairs(c[3]) do nl[#nl + 1] = "  • " .. l end
+		nl[#nl + 1] = ""
+	end
+	H.NOTES = table.concat(nl, "\n")
+end
 
 -- sayı/yazı kutusu içeren düğme (eklenti API ve Menü 1 için)
 function H.boxIn(b, default, width)
@@ -4266,17 +4376,55 @@ H.safe("bildirim", function()
 	ll.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	ll.Parent = st
 	local n = 0
-	toastHook = function(msg)
+	local live, order, lastFlagT = {}, {}, 0
+	local KC = {
+		info = Color3.fromRGB(90, 160, 255), ok = Color3.fromRGB(80, 220, 120),
+		warn = Color3.fromRGB(255, 190, 60), bad = Color3.fromRGB(255, 80, 80),
+	}
+	local function classify(m)
+		local l = tostring(m):lower()
+		if l:find("başarısız") or l:find("hata") or l:find("yüklenemedi") or l:find("bulunamadı") or l:find("reddet") then return "bad" end
+		if l:find("engellendi") or l:find("şüphe") or l:find("uyarı") or l:find("muhtemel") or l:find("geri alındı") or l:find("lag") or l:find("durduruldu") then return "warn" end
+		if l:find("kopyalandı") or l:find("ışınlandı") or l:find("kaydedildi") or l:find("geri getirildi") or l:find("çevrimiçi") then return "ok" end
+		return "info"
+	end
+	local function dropToast(e)
+		if e.dead then return end
+		e.dead = true
+		if live[e.msg] == e then live[e.msg] = nil end
+		for i, o in ipairs(order) do if o == e then table.remove(order, i) break end end
+		local t = e.t
+		if t.Parent then
+			H.TW:Create(t, TweenInfo.new(UI.noanim and 0 or 0.25), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
+			task.delay(UI.noanim and 0 or 0.27, function() if t.Parent then t:Destroy() end end)
+		end
+	end
+	toastHook = function(msg, src)
 		if not S.toast then return end
+		msg = tostring(msg)
+		local now = os.clock()
+		if src == "flag" then
+			if now - lastFlagT < 1 then return end -- koruma bildirimleri en fazla saniyede 1
+			lastFlagT = now
+		end
+		local dur = math.clamp(1.8 + #msg * 0.035, 2.4, 6)
+		local ex = live[msg]
+		if ex and not ex.dead then -- aynı bildirim: sayaç artır, süreyi yenile
+			ex.cnt += 1
+			ex.t.Text = msg .. "  ×" .. ex.cnt
+			ex.tok += 1
+			local my = ex.tok
+			task.delay(dur, function() if ex.tok == my then dropToast(ex) end end)
+			return
+		end
 		n += 1
-		local kids = {}
-		for _, c in ipairs(st:GetChildren()) do if c:IsA("TextLabel") then kids[#kids + 1] = c end end
-		table.sort(kids, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
-		while #kids >= 4 do table.remove(kids, 1):Destroy() end
-		local t = Instance.new("TextLabel")
+		while #order >= 5 do dropToast(order[1]) end
+		local kind = classify(msg)
+		local t = Instance.new("TextButton")
 		t.LayoutOrder = n
 		t.Size = UDim2.new(1, 0, 0, 0)
 		t.AutomaticSize = Enum.AutomaticSize.Y
+		t.AutoButtonColor = false
 		t.BackgroundColor3 = COL.bg
 		t.BackgroundTransparency = 1
 		t.TextColor3 = Color3.new(1, 1, 1)
@@ -4284,24 +4432,28 @@ H.safe("bildirim", function()
 		t.Font = Enum.Font.GothamMedium
 		t.TextSize = 13
 		t.TextWrapped = true
-		t.Text = tostring(msg)
+		t.Text = msg
 		t.ZIndex = 20
 		t.Parent = st
 		corner(t, 8)
 		local pd = Instance.new("UIPadding")
 		pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
-		pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 8), UDim.new(0, 8)
+		pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 14), UDim.new(0, 8)
 		pd.Parent = t
-		local fi = TweenInfo.new(UI.noanim and 0 or 0.18)
-		H.TW:Create(t, fi, {BackgroundTransparency = 0.15, TextTransparency = 0}):Play()
-		task.delay(2.4, function()
-			if t.Parent then
-				local tw = H.TW:Create(t, TweenInfo.new(UI.noanim and 0 or 0.3), {BackgroundTransparency = 1, TextTransparency = 1})
-				tw:Play()
-				tw.Completed:Wait()
-				if t.Parent then t:Destroy() end
-			end
-		end)
+		local bar = Instance.new("Frame")
+		bar.BackgroundColor3 = KC[kind]
+		bar.BorderSizePixel = 0
+		bar.Position = UDim2.new(0, -8, 0, -2)
+		bar.Size = UDim2.new(0, 3, 1, 4)
+		bar.ZIndex = 21
+		bar.Parent = t
+		corner(bar, 2)
+		local e = {t = t, msg = msg, cnt = 1, tok = 0}
+		live[msg] = e
+		order[#order + 1] = e
+		bind(t.Activated, function() dropToast(e) end)
+		H.TW:Create(t, TweenInfo.new(UI.noanim and 0 or 0.18), {BackgroundTransparency = 0.12, TextTransparency = 0}):Play()
+		task.delay(dur, function() if e.tok == 0 then dropToast(e) end end)
 	end
 end)
 
@@ -4396,7 +4548,7 @@ btn(P5, "Animasyonlar: " .. (UI.noanim and "KAPALI" or "AÇIK"), function(b)
 	b.Text = "Animasyonlar: " .. (UI.noanim and "KAPALI" or "AÇIK")
 	dirty = true
 end, "animasyon")
-btn(P5, "Yenilikler", function() showInfo(H.NOTES) end, "yenilikler surum notlari")
+btn(P5, "Yenilikler", function() H.showNotes() end, "yenilikler surum notlari")
 btn(P5, H.splashText(), function(b)
 	UI.splashmode = ((UI.splashmode or 0) + 1) % 3
 	b.Text = H.splashText()
@@ -4443,6 +4595,14 @@ H.INFO2 = {
 	sfx = {"Ses Efektleri", "Açılış, kapanış ve bildirim sesi"},
 	susesp = {"Şüpheli ESP", "Şüphelileri kırmızı ve nedenle işaretle"},
 	susalert = {"Şüpheli Uyarısı", "Biri yüksek şüpheye çıkınca bildir"},
+	esyaanti = {"Eşya.anti", "Yere konan eşya spamını etkisiz bırak"},
+	esyahide = {"Eşyaları Gizle", "Eşya.anti engellediklerini ekranından da sil"},
+	devlaganti = {"Dev/Lag Anti", "Ağır ve dev avatarları gizle, FPS düşerse kalkan aç"},
+	atesanti = {"Ateş Anti", "Ateş, duman ve patlama spamını kapat"},
+	esp2 = {"ESP v2 (Avcı)", "Görünmez ve karakteri olmayanları avla"},
+	streamassist = {"Akış Yardımcısı", "Kaybolan oyuncuları son konumdan yeniden yükle"},
+	invis = {"Yerel Görünmezlik", "Karakterini sadece kendi ekranında gizle"},
+	friendon = {"Arkadaş Bildirimi", "Arkadaşın çevrimiçi olunca veya oyuna girince haber ver"},
 	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
 	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
 }
@@ -5313,9 +5473,7 @@ H.safe("araclar", function()
 				{"tog", "targetlog"},
 				{"btn", "Hedefe Git", function()
 					local p = H.selOf("t")
-					local tr = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-					local r = root()
-					if tr and r then tpGrace = 0.5 r.AssemblyLinearVelocity = Vector3.zero r.CFrame = tr.CFrame * CFrame.new(0, 0, 4) else toast("Hedef bulunamadı") end
+					if p then H.tpToPlayer(p) else toast("Hedef bulunamadı") end
 				end},
 				{"btn", "Hedefe ESP Aç/Kapat", function()
 					local p = H.selOf("t")
@@ -5376,7 +5534,7 @@ H.safe("araclar", function()
 	end)
 
 	H.safe("rgb", function()
-		H.RGBN = {"Kapalı", "Çerçeve", "Çerçeve + Yazı"}
+		H.RGBN = {"Kapalı", "Çerçeve", "Çerçeve + Yazı", "Her Yer"}
 		function H.rgbText() return "RGB Efekt: " .. H.RGBN[(UI.rgb or 0) + 1] end
 		function H.shadowText() return "Gölge: " .. (UI.shadow and "açık" or "kapalı") end
 		H.rgbT = {}
@@ -5440,6 +5598,11 @@ H.safe("araclar", function()
 						if d:IsA("UIStroke") then addStroke(d) end
 					end
 				end
+				if mode >= 3 then
+					for _, d in ipairs(main:GetDescendants()) do
+						if d:IsA("UIStroke") and d ~= ms then addStroke(d) end
+					end
+				end
 				if mode >= 2 then
 					for _, r in ipairs(roots()) do
 						for _, d in ipairs(r:GetDescendants()) do
@@ -5477,7 +5640,7 @@ H.safe("araclar", function()
 		end)
 	end)
 	btn(P5, H.rgbText(), function(b)
-		UI.rgb = ((UI.rgb or 0) + 1) % 3
+		UI.rgb = ((UI.rgb or 0) + 1) % 4
 		H.rgbApply()
 		b.Text = H.rgbText()
 		dirty = true
@@ -5874,7 +6037,7 @@ H.safe("araclar", function()
 							alerted[p] = nil
 						end
 						-- hayalet işaret
-						local want = (S.susesp or S.esp) and e.nochar and e.lastPos and now - e.nochar > 4
+						local want = false
 						if want then
 							local g = ghosts[p]
 							if not g then
@@ -5952,6 +6115,801 @@ H.safe("araclar", function()
 		}})
 	end)
 
+	--------------------------------------------------------
+	-- v3.9: ESP v2, akış yardımcısı, doğrulamalı ışınlanma, Eşya.anti, Dev/Lag anti,
+	--       Ateş anti, arkadaş paneli, koruma merkezi, ayrıntılı rapor
+	--------------------------------------------------------
+	H.centerBoxes, H.friendBoxes = {}, {}
+	H.friends = {list = {}, t = -99, since = {}, names = {}, prev = nil}
+	H.tpLog = {}
+
+	-- hareket izleyici: yürürken akan (stream) haritayı "spam" sanmamak için
+	H.safe("hareketizi", function()
+		local hist = {}
+		function H.calm()
+			return not H.moved and os.clock() > (H.calmAfter or 0) and not inVoid and tpGrace <= 0
+		end
+		task.spawn(function()
+			while alive do
+				local r = root()
+				local now = os.clock()
+				if r then
+					hist[#hist + 1] = {now, r.Position}
+					while #hist > 0 and now - hist[1][1] > 2 do table.remove(hist, 1) end
+					H.moved = #hist > 1 and (hist[#hist][2] - hist[1][2]).Magnitude > 12
+				end
+				task.wait(0.25)
+			end
+		end)
+		bind(game:GetService("UserInputService").InputBegan, function(i, gp)
+			if gp then return end
+			local t = i.UserInputType
+			local kc = i.KeyCode
+			if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch
+				or (t == Enum.UserInputType.Keyboard and kc ~= Enum.KeyCode.W and kc ~= Enum.KeyCode.A and kc ~= Enum.KeyCode.S
+					and kc ~= Enum.KeyCode.D and kc ~= Enum.KeyCode.Space) then
+				H.inputT = os.clock()
+			end
+		end)
+	end)
+
+	-- ESP v2: akıştan çıkan / karakteri olmayan / görünmez oyuncuları son konumlarıyla göster
+	H.safe("esp2", function()
+		H.seen, H.e2 = {}, {}
+		local prevVoid, retT, lastSelfReq = false, -99, 0
+		local ORG, RED, PUR = Color3.fromRGB(255, 170, 60), Color3.fromRGB(255, 70, 70), Color3.fromRGB(200, 110, 255)
+		local function kill(p)
+			local e = H.e2[p]
+			if e then
+				pcall(function() e.bb:Destroy() end)
+				pcall(function() if e.part then e.part:Destroy() end end)
+				H.e2[p] = nil
+			end
+		end
+		function H.e2kill() for p in pairs(H.e2) do kill(p) end end
+		gui.Destroying:Connect(function()
+			H.e2kill()
+			if H.specPart then pcall(function() H.specPart:Destroy() end) end
+		end)
+		local function show(p, mode, adn, pos, text, col)
+			local e = H.e2[p]
+			if e and (e.mode ~= mode or (mode == "inv" and e.adn ~= adn)) then kill(p) e = nil end
+			if not e then
+				e = {mode = mode, adn = adn}
+				local target = adn
+				if mode == "ghost" then
+					local part = Instance.new("Part")
+					part.Name = "_AM_Ghost2"
+					part.Anchored = true
+					part.CanCollide = false
+					part.CanQuery = false
+					part.CanTouch = false
+					part.Transparency = 1
+					part.Size = Vector3.one
+					part.Position = pos
+					part.Parent = workspace
+					e.part = part
+					target = part
+				end
+				local bb = Instance.new("BillboardGui")
+				bb.Name = "_AM_E2"
+				bb.AlwaysOnTop = true
+				bb.Size = UDim2.fromOffset(250, 34)
+				bb.StudsOffset = Vector3.new(0, mode == "inv" and 4 or 0, 0)
+				bb.Adornee = target
+				bb.Parent = gui
+				local t = Instance.new("TextLabel")
+				t.BackgroundTransparency = 1
+				t.Size = UDim2.fromScale(1, 1)
+				t.Font = Enum.Font.GothamBold
+				t.TextSize = 12
+				t.TextWrapped = true
+				t.TextStrokeTransparency = 0.4
+				t.Parent = bb
+				e.bb, e.txt = bb, t
+				H.e2[p] = e
+			end
+			if e.part then e.part.Position = pos end
+			e.txt.Text = text
+			e.txt.TextColor3 = col
+		end
+		local function invisible(ch)
+			local vis, tot = 0, 0
+			for _, d in ipairs(ch:GetChildren()) do
+				if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+					tot += 1
+					if d.Transparency < 0.95 then vis += 1 end
+				end
+			end
+			return tot >= 4 and vis == 0
+		end
+
+		task.spawn(function()
+			while alive do
+				local now = os.clock()
+				local mr = root()
+				if prevVoid and not inVoid then
+					retT = now
+					for _, sn in pairs(H.seen) do sn.reqT = 0 end
+				end
+				prevVoid = inVoid
+				local streaming = workspace.StreamingEnabled
+				-- void dönüşünde çevremi yeniden yükle
+				if S.streamassist and streaming and mr and now - retT < 6 and now - lastSelfReq > 1.5 then
+					lastSelfReq = now
+					local pos = mr.Position
+					task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 3) end) end)
+				end
+				local reqCount = 0
+				for _, p in ipairs(Players:GetPlayers()) do
+					if p ~= lp then
+						local ch = p.Character
+						local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+						local sn = H.seen[p]
+						if pr and pr.Parent then
+							if not sn then sn = {} H.seen[p] = sn end
+							sn.pos, sn.t, sn.ok, sn.miss, sn.reqN = pr.Position, now, true, nil, 0
+						elseif sn then
+							sn.ok = false
+							sn.miss = sn.miss or now
+						end
+						local mark = not H.isIG(p) and (S.esp or S.esp2 or H.espSel[p])
+						local name = p.DisplayName
+						local shown = false
+						if sn and not sn.ok and sn.pos then
+							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 2 and (sn.reqN or 0) < 6 then
+								sn.reqT, sn.reqN = now, (sn.reqN or 0) + 1
+								reqCount += 1
+								local pos = sn.pos
+								task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end) end)
+							end
+							local age = now - (sn.miss or now)
+							if mark and age >= 0.4 then
+								local near = mr and (mr.Position - sn.pos).Magnitude < 120
+								local cls, col
+								if streaming and (sn.reqN or 0) < 2 then
+									cls, col = "akış dışı", ORG
+								elseif streaming and not near then
+									cls, col = "akış dışı (uzak)", ORG
+								elseif age > 10 or streaming then
+									cls, col = "HAYALET? karakter yok", RED
+									local e = H.sus and H.sus[p]
+									if e then e.score = math.min(20, e.score + 0.05) e.why["hayalet"] = now end
+								else
+									cls, col = "karakter yok", ORG
+								end
+								local d = mr and math.floor((sn.pos - mr.Position).Magnitude) or 0
+								show(p, "ghost", nil, sn.pos, ("%s · %s · son konum %dm"):format(name, cls, d), col)
+								shown = true
+							end
+						elseif pr and S.esp2 and not H.isIG(p) then
+							if now - (sn.invT or 0) > 0.6 then
+								sn.invT = now
+								sn.inv = ch and invisible(ch) or false
+							end
+							if sn.inv then
+								local e = H.sus and H.sus[p]
+								if e then e.score = math.min(20, e.score + 0.03) e.why["görünmez"] = now end
+								local d = mr and math.floor((pr.Position - mr.Position).Magnitude) or 0
+								show(p, "inv", pr, nil, ("%s · GÖRÜNMEZ · %dm"):format(name, d), PUR)
+								shown = true
+							end
+						end
+						if not shown and H.e2[p] then kill(p) end
+					end
+				end
+				for p in pairs(H.e2) do if not p.Parent then kill(p) end end
+				for p in pairs(H.seen) do if not p.Parent then H.seen[p] = nil end end
+				-- yerel görünmezlik: sadece SENİN ekranında
+				local c = lp.Character
+				if S.invis and c then
+					H.invOn = true
+					for _, d in ipairs(c:GetDescendants()) do
+						if d:IsA("BasePart") and d.LocalTransparencyModifier < 1 then d.LocalTransparencyModifier = 1 end
+					end
+				elseif H.invOn then
+					H.invOn = false
+					if c then
+						for _, d in ipairs(c:GetDescendants()) do
+							if d:IsA("BasePart") then d.LocalTransparencyModifier = 0 end
+						end
+					end
+				end
+				task.wait(0.15)
+			end
+		end)
+	end)
+
+	-- Doğrulamalı ışınlanma (karakter/HRP kontrolü, akış isteği, tekrar deneme, geri alma tespiti, günlük)
+	H.safe("tpdogrula", function()
+		local function tlog(s)
+			H.tpLog[#H.tpLog + 1] = ("[%s] %s"):format(os.date("%H:%M:%S"), s)
+			if #H.tpLog > 60 then table.remove(H.tpLog, 1) end
+		end
+		function H.tpLogText()
+			if #H.tpLog == 0 then return "Henüz ışınlanma yok." end
+			return table.concat(H.tpLog, "\n")
+		end
+		function H.tpToPlayer(p)
+			if H.tpBusy then toast("Işınlanma sürüyor, bekle…") return end
+			if not p or not p.Parent then toast("Oyuncu bulunamadı") return end
+			if not root() then toast("Işınlanma: karakterin yok") return end
+			H.tpBusy = true
+			task.spawn(function()
+				local name = p.Name
+				local t0 = os.clock()
+				local ok, err = pcall(function()
+					local function dest()
+						local ch = p.Character
+						local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+						if pr and pr.Parent then return pr.CFrame * CFrame.new(0, 0, 4), "canlı" end
+						local sn = H.seen and H.seen[p]
+						if sn and sn.pos then return CFrame.new(sn.pos + Vector3.new(0, 3, 4)), "son konum" end
+						return nil
+					end
+					local cf, src = dest()
+					if not cf then
+						tlog(name .. ": hedef karakteri/konumu yok (HumanoidRootPart bulunamadı)")
+						toast("Işınlanma başarısız: hedefin karakteri ve son konumu yok")
+						return
+					end
+					H.tpQuiet = os.clock() + 8
+					H.calmAfter = os.clock() + 4
+					tpGrace = math.max(tpGrace, 3)
+					fallGuard = math.max(fallGuard, 3)
+					local r0 = root()
+					local dist = r0 and (r0.Position - cf.Position).Magnitude or 0
+					if dist > 2500 then toast(("Uyarı: hedef çok uzak (%d stud)"):format(dist)) end
+					if src == "son konum" then toast("Hedef yüklü değil, son bilinen konuma gidiliyor") end
+					if workspace.StreamingEnabled then
+						local pos = cf.Position
+						pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end)
+						cf, src = dest()
+						if not cf then tlog(name .. ": akış sonrası konum kayboldu") toast("Işınlanma başarısız") return end
+					end
+					local reason = "bilinmiyor"
+					for attempt = 1, CFG.tpTries do
+						local r = root()
+						if not r then reason = "karakterin yok oldu" break end
+						tpGrace = math.max(tpGrace, 2)
+						fallGuard = math.max(fallGuard, 2)
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.AssemblyAngularVelocity = Vector3.zero
+						r.CFrame = cf
+						task.wait(0.35)
+						r = root()
+						if r and (r.Position - cf.Position).Magnitude <= 12 then
+							local reverted = false
+							for _ = 1, 6 do
+								task.wait(0.2)
+								tpGrace = math.max(tpGrace, 0.8)
+								r = root()
+								if not r or (r.Position - cf.Position).Magnitude > 30 then reverted = true break end
+							end
+							if not reverted then
+								tlog(("%s: ışınlandı (%s, deneme %d, %.1f sn)"):format(name, src, attempt, os.clock() - t0))
+								toast("Işınlandı: " .. p.DisplayName .. (src == "son konum" and " (son konum)" or ""))
+								tpGrace = math.max(tpGrace, 1)
+								return
+							end
+							reason = "sunucu konumu geri aldı (reddetti)"
+						else
+							reason = "yeni konum onaylanmadı"
+						end
+						tlog(("%s: deneme %d başarısız — %s"):format(name, attempt, reason))
+						if os.clock() - t0 > CFG.tpTimeout then reason = reason .. " (zaman aşımı)" break end
+						local n2, s2 = dest()
+						if n2 then cf, src = n2, s2 end
+					end
+					tlog(name .. ": BAŞARISIZ — " .. reason)
+					toast("Işınlanma başarısız: " .. reason)
+				end)
+				if not ok then
+					tlog(name .. ": hata — " .. tostring(err))
+					toast("Işınlanma hatası: " .. tostring(err))
+				end
+				H.tpBusy = false
+			end)
+		end
+	end)
+
+	-- Eşya.anti: etrafa/üstüne yığılan yeni parçaları (spam) etkisiz bırak
+	H.safe("esyaanti", function()
+		local born = os.clock()
+		H.esya = {orig = setmetatable({}, {__mode = "k"}), win = {}, hot = 0, n = 0, who = {}}
+		local function owned(i)
+			local m = i
+			while m and m ~= workspace do
+				if m:IsA("Model") and Players:GetPlayerFromCharacter(m) then return true end
+				m = m.Parent
+			end
+			return false
+		end
+		local function neutral(part)
+			if H.esya.orig[part] or not part.Parent then return end
+			H.esya.orig[part] = {part.CanCollide, part.CanTouch}
+			part.CanCollide = false
+			part.CanTouch = false
+			if S.esyahide then part.LocalTransparencyModifier = 1 H.esya.orig[part][3] = true end
+			H.esya.n += 1
+		end
+		function H.esyaRestore()
+			for part, o in pairs(H.esya.orig) do
+				if part.Parent then
+					part.CanCollide, part.CanTouch = o[1], o[2]
+					if o[3] then part.LocalTransparencyModifier = 0 end
+				end
+				H.esya.orig[part] = nil
+			end
+			H.esya.hot, H.esya.win = 0, {}
+			toast("Eşyalar geri getirildi")
+		end
+		bind(workspace.DescendantAdded, function(i)
+			if not S.esyaanti or not i:IsA("BasePart") then return end
+			local now = os.clock()
+			if now - born < 8 or not (H.calm and H.calm()) or now - (H.inputT or -9) < 0.5 then return end
+			local r = root()
+			if not r or i.Size.Magnitude > 120 then return end
+			if (i.Position - r.Position).Magnitude > CFG.esyaR or owned(i) then return end
+			local w = H.esya.win
+			w[#w + 1] = {now, i}
+			while #w > 0 and now - w[1][1] > 2 do table.remove(w, 1) end
+			if #w >= CFG.esyaTrig and H.esya.hot < now then
+				H.esya.hot = now + 10
+				local who, bd = nil, 80
+				for p, d in pairs(cache) do
+					local pr = d.root
+					if pr and pr.Parent then
+						local dd = (pr.Position - i.Position).Magnitude
+						if dd < bd then who, bd = p, dd end
+					end
+				end
+				local nm = who and who.Name or "?"
+				H.esya.who[nm] = (H.esya.who[nm] or 0) + 1
+				flag("esyaanti", "Eşya spamı engellendi (yakın: " .. nm .. ")")
+				for _, it in ipairs(w) do neutral(it[2]) end
+			end
+			if H.esya.hot > now then neutral(i) end
+		end)
+	end)
+
+	-- Dev/Lag anti: ağır/dev avatarları gizle, FPS çökerse otomatik kalkan
+	H.safe("devlag", function()
+		H.dev = {hid = setmetatable({}, {__mode = "k"}), heavy = {}, fps = 60, shield = false, list = {}}
+		local acc, frames = 0, 0
+		bind(RS.Heartbeat, function(dt)
+			acc += dt
+			frames += 1
+			if acc >= 1 then H.dev.fps = frames / acc acc, frames = 0, 0 end
+		end)
+		local function unhide(p)
+			for inst, o in pairs(H.dev.hid) do
+				if o[1] == p or p == nil then
+					if inst.Parent then
+						if o[2] == "fx" then inst.Enabled = true else inst.LocalTransparencyModifier = 0 end
+					end
+					H.dev.hid[inst] = nil
+				end
+			end
+		end
+		function H.devRestoreAll()
+			unhide(nil)
+			H.dev.heavy = {}
+			if H.dev.q then pcall(function() settings().Rendering.QualityLevel = H.dev.q end) H.dev.q = nil end
+			H.dev.shield = false
+		end
+		function H.devText()
+			local L = {("Dev/Lag raporu · FPS %d · kalkan %s"):format(H.dev.fps, H.dev.shield and "AÇIK" or "kapalı"), ""}
+			for i, it in ipairs(H.dev.list) do
+				if i > 15 then break end
+				L[#L + 1] = ("%s: %d parça, %d efekt%s"):format(it[1].Name, it[2], it[3], H.dev.heavy[it[1]] and "  [GİZLİ]" or "")
+			end
+			if #H.dev.list == 0 then L[#L + 1] = "Veri yok (koruma açık mı?)" end
+			return table.concat(L, "\n")
+		end
+		task.spawn(function()
+			local low, high = 0, 0
+			while alive do
+				task.wait(0.5)
+				if not S.devlaganti then
+					if next(H.dev.hid) or H.dev.shield then H.devRestoreAll() end
+					low, high = 0, 0
+				else
+					if H.dev.fps < CFG.devFps then low += 0.5 high = 0 else low = 0 high += 0.5 end
+					if low >= 3 and not H.dev.shield and #Players:GetPlayers() > 1 then
+						H.dev.shield = true
+						flag("devlaganti", "FPS düştü: lag kalkanı açıldı")
+						pcall(function()
+							local rs = settings().Rendering
+							H.dev.q = H.dev.q or rs.QualityLevel
+							rs.QualityLevel = Enum.QualityLevel.Level01
+						end)
+					elseif H.dev.shield and high >= 6 then
+						H.dev.shield = false
+						if H.dev.q then pcall(function() settings().Rendering.QualityLevel = H.dev.q end) H.dev.q = nil end
+						toast("Lag kalkanı kapandı, FPS düzeldi")
+					end
+					local list = {}
+					for p, d in pairs(cache) do
+						if d.char and d.char.Parent and not H.isWL(p) then list[#list + 1] = {p, #d.parts, #d.fx} end
+					end
+					table.sort(list, function(a, b) return a[2] > b[2] end)
+					H.dev.list = list
+					local keep = {}
+					for i, it in ipairs(list) do
+						local p, n, nfx = it[1], it[2], it[3]
+						local d = cache[p]
+						local giant = false
+						local okS, size = pcall(function() return d.char:GetExtentsSize() end)
+						if okS and size.Y > CFG.giantY then giant = true end
+						local heavy = n > CFG.devParts or nfx > 40 or giant
+						if not heavy and H.dev.shield and i <= 3 and n > 60 then heavy = true end
+						if heavy then
+							keep[p] = true
+							if not H.dev.heavy[p] then
+								H.dev.heavy[p] = true
+								flag("devlaganti", ("Ağır/dev avatar gizlendi: %s (%d parça)"):format(p.Name, n))
+							end
+							for _, part in ipairs(d.parts) do
+								if part.Parent and part.LocalTransparencyModifier < 1 then
+									H.dev.hid[part] = {p, "part"}
+									part.LocalTransparencyModifier = 1
+								end
+							end
+							for _, f in ipairs(d.fx) do
+								if f.Parent and f.Enabled then
+									H.dev.hid[f] = {p, "fx"}
+									f.Enabled = false
+								end
+							end
+						end
+					end
+					for p in pairs(H.dev.heavy) do
+						if not keep[p] then H.dev.heavy[p] = nil unhide(p) end
+					end
+				end
+			end
+		end)
+	end)
+
+	-- Ateş anti: ateş/duman/patlama/parçacık yağmurunu (spam) kapat
+	H.safe("atesanti", function()
+		local born = os.clock()
+		H.fire = {orig = setmetatable({}, {__mode = "k"}), win = {}, hot = 0, n = 0}
+		local function isAtes(i)
+			return i:IsA("ParticleEmitter") or i:IsA("Fire") or i:IsA("Smoke") or i:IsA("Sparkles") or i:IsA("Explosion")
+		end
+		local function fxPos(i)
+			local p = i.Parent
+			if p and p:IsA("BasePart") then return p.Position end
+			if p and p:IsA("Attachment") then return p.WorldPosition end
+			if i:IsA("Explosion") then return i.Position end
+			return nil
+		end
+		local function mine(i)
+			local c = lp.Character
+			if c and i:IsDescendantOf(c) then return true end
+			local m = i
+			while m and m ~= workspace do
+				if m:IsA("Model") then
+					local pl = Players:GetPlayerFromCharacter(m)
+					if pl and H.isWL(pl) then return true end
+				end
+				m = m.Parent
+			end
+			return false
+		end
+		local function kill(i)
+			if H.fire.orig[i] ~= nil or not i.Parent then return end
+			if i:IsA("Explosion") then
+				H.fire.orig[i] = {i.Visible}
+				i.Visible = false
+			else
+				H.fire.orig[i] = {i.Enabled}
+				i.Enabled = false
+			end
+			H.fire.n += 1
+		end
+		function H.fireRestore()
+			for i, o in pairs(H.fire.orig) do
+				if i.Parent then
+					if i:IsA("Explosion") then i.Visible = o[1] else i.Enabled = o[1] end
+				end
+				H.fire.orig[i] = nil
+			end
+			H.fire.hot, H.fire.win = 0, {}
+			toast("Efektler geri getirildi")
+		end
+		bind(workspace.DescendantAdded, function(i)
+			if not S.atesanti or not isAtes(i) then return end
+			local now = os.clock()
+			if now - born < 8 or not (H.calm and H.calm()) or mine(i) then return end
+			local w = H.fire.win
+			w[#w + 1] = {now, i}
+			while #w > 0 and now - w[1][1] > 1 do table.remove(w, 1) end
+			if #w >= CFG.fireRate and H.fire.hot < now then
+				H.fire.hot = now + 8
+				flag("atesanti", "Ateş/efekt spamı engellendi")
+				for _, it in ipairs(w) do kill(it[2]) end
+			end
+			if H.fire.hot > now then kill(i) end
+		end)
+	end)
+
+	-- Arkadaş paneli: çevrimiçi arkadaşlar, hangi oyunda, ne zamandır orada
+	H.safe("arkadas", function()
+		local MPS = game:GetService("MarketplaceService")
+		local F = H.friends
+		local function ago(s)
+			s = math.max(0, math.floor(s))
+			if s < 60 then return s .. " sn" end
+			if s < 3600 then return math.floor(s / 60) .. " dk" end
+			return math.floor(s / 3600) .. " sa " .. math.floor(s % 3600 / 60) .. " dk"
+		end
+		local function gameName(pid)
+			if not pid or pid == 0 then return nil end
+			local n = F.names[pid]
+			if n == nil then
+				F.names[pid] = false
+				task.spawn(function()
+					local ok, info = pcall(function() return MPS:GetProductInfo(pid) end)
+					F.names[pid] = (ok and info and info.Name) or ("Place " .. pid)
+				end)
+			end
+			return n or nil
+		end
+		local function ingame(f) return f.LocationType == 4 or f.LocationType == 1 or (f.PlaceId and f.PlaceId ~= 0) end
+		function H.friendsRefresh(force)
+			if F.busy then return end
+			if not force and os.clock() - F.t < 25 then return end
+			F.busy = true
+			task.spawn(function()
+				local ok, res = pcall(function() return lp:GetFriendsOnline(200) end)
+				F.busy = false
+				F.t = os.clock()
+				if not ok or type(res) ~= "table" then
+					F.err = tostring(res)
+					return
+				end
+				F.err = nil
+				local now, cur = os.time(), {}
+				for _, f in ipairs(res) do
+					local id = f.VisitorId
+					local key = tostring(f.PlaceId or f.LastLocation or "")
+					cur[id] = key
+					local s = F.since[id]
+					if not s or s.key ~= key then F.since[id] = {key = key, t = now} end
+					gameName(f.PlaceId)
+					if F.prev and S.friendon then
+						if F.prev[id] == nil then
+							toast("Arkadaş çevrimiçi: " .. tostring(f.DisplayName or f.UserName))
+						elseif F.prev[id] ~= key and ingame(f) then
+							toast(("%s oyuna girdi: %s"):format(tostring(f.DisplayName or f.UserName), tostring(gameName(f.PlaceId) or f.LastLocation or "?")))
+						end
+					end
+				end
+				for id in pairs(F.since) do if cur[id] == nil then F.since[id] = nil end end
+				F.prev = cur
+				F.list = res
+				table.sort(F.list, function(a, b)
+					local ia, ib = ingame(a) and 1 or 0, ingame(b) and 1 or 0
+					if ia ~= ib then return ia > ib end
+					return tostring(a.UserName) < tostring(b.UserName)
+				end)
+			end)
+		end
+		function H.friendText()
+			local L = {}
+			if F.err then L[#L + 1] = "Arkadaş listesi alınamadı: " .. F.err L[#L + 1] = "(Bu executor GetFriendsOnline'ı desteklemiyor olabilir)" L[#L + 1] = "" end
+			local n, g = #F.list, 0
+			for _, f in ipairs(F.list) do if ingame(f) then g += 1 end end
+			L[#L + 1] = ("ÇEVRİMİÇİ ARKADAŞLAR: %d · oyunda: %d"):format(n, g)
+			L[#L + 1] = "(süre: menü bu durumu ilk gördüğünden beri, en az)"
+			L[#L + 1] = ""
+			local now = os.time()
+			for _, f in ipairs(F.list) do
+				local s = F.since[f.VisitorId]
+				local dur = s and ago(now - s.t) or "?"
+				local where
+				if ingame(f) then
+					where = tostring(gameName(f.PlaceId) or f.LastLocation or "oyunda")
+					if f.GameId and f.GameId == game.JobId then where = where .. "  (SENİN SUNUCUNDA)" end
+				else
+					where = tostring(f.LastLocation or "çevrimiçi")
+				end
+				L[#L + 1] = ("%s (@%s)\n   %s · %s"):format(tostring(f.DisplayName or f.UserName), tostring(f.UserName), where, dur)
+			end
+			if n == 0 and not F.err then L[#L + 1] = "Şu an çevrimiçi arkadaş görünmüyor (ya da liste yenilenmedi)." end
+			return table.concat(L, "\n")
+		end
+		task.spawn(function()
+			while alive do
+				pcall(H.friendsRefresh)
+				local txt = H.friendText()
+				for _, b in ipairs(H.friendBoxes) do if b.Parent then b.Text = txt end end
+				task.wait(5)
+			end
+		end)
+	end)
+
+	-- Koruma Merkezi metni + ayrıntılı rapor
+	H.safe("merkez", function()
+		local MAP = {esyaanti = "esyaanti", devlaganti = "devlag", atesanti = "atesanti"}
+		local function modOf(k)
+			for _, m in ipairs(H.modList or {}) do if m[1] == k then return m end end
+		end
+		function H.centerText()
+			local on = 0
+			for _, k in ipairs(ANTI) do if S[k] then on += 1 end end
+			local L = {("KORUMA MERKEZİ · açık %d/%d"):format(on, #ANTI), ""}
+			local now = os.clock()
+			for _, k in ipairs(ANTI) do
+				local nm = (H.INFO and H.INFO[k] and H.INFO[k][1]) or (H.INFO2 and H.INFO2[k] and H.INFO2[k][1]) or k
+				local st
+				if not S[k] then
+					st = "KAPALI"
+				else
+					local m = modOf(k)
+					local lf = MAP[k] and H.errtxt[MAP[k]]
+					if lf then
+						st = "YÜKLENEMEDİ: " .. lf:sub(1, 60)
+					elseif m and m.off then
+						st = "DURDURULDU (otomatik kurtarma): " .. tostring(m.last):sub(1, 60)
+					elseif m and (m.errs or 0) > 0 then
+						st = "ÇALIŞIYOR (" .. m.errs .. " hata kurtarıldı)"
+					else
+						st = "ÇALIŞIYOR"
+					end
+				end
+				local c = counts[k] or 0
+				local last = lastLog[k] and (" · son: " .. math.floor(now - lastLog[k]) .. " sn önce") or ""
+				local why = ""
+				if S[k] and c == 0 then why = " · henüz tetiklenmedi" end
+				L[#L + 1] = ("%s — %s · %d engel%s%s"):format(nm, st, c, last, why)
+			end
+			L[#L + 1] = ""
+			if #H.fails > 0 then
+				L[#L + 1] = "YÜKLENEMEYEN MODÜLLER (Yeniden Dene düğmesi):"
+				for _, n in ipairs(H.fails) do L[#L + 1] = "  " .. n .. ": " .. tostring(H.errtxt[n]):sub(1, 90) end
+			else
+				L[#L + 1] = "Tüm modüller yüklü."
+			end
+			local sick = {}
+			for _, m in ipairs(H.modList or {}) do
+				if (m.errs or 0) > 0 then sick[#sick + 1] = ("  %s: %d hata, %d kez durduruldu"):format(m[1], m.errs, m.cut or 0) end
+			end
+			if #sick > 0 then L[#L + 1] = "" L[#L + 1] = "KURTARILAN MODÜL HATALARI:" for _, s in ipairs(sick) do L[#L + 1] = s end end
+			return table.concat(L, "\n")
+		end
+		function H.fullReport()
+			local L = {}
+			local function add(s) L[#L + 1] = tostring(s) end
+			local function sec(t) add("") add("=== " .. t .. " ===") end
+			add(("ADMIN MENÜ RAPORU · v%s · %s"):format(H.VER, os.date("%Y-%m-%d %H:%M:%S")))
+			sec("ORTAM")
+			local exe = "?"
+			pcall(function()
+				if identifyexecutor then
+					local a, b = identifyexecutor()
+					exe = tostring(a) .. (b and (" " .. tostring(b)) or "")
+				end
+			end)
+			add("Executor: " .. exe)
+			add(("PlaceId %s · JobId %s"):format(tostring(game.PlaceId), tostring(game.JobId)))
+			add(("Oyuncu %d · StreamingEnabled %s · Dokunmatik %s"):format(#Players:GetPlayers(), tostring(workspace.StreamingEnabled), tostring(game:GetService("UserInputService").TouchEnabled)))
+			add(("Ping %d ms · FPS %s"):format(math.floor(lp:GetNetworkPing() * 1000), H.dev and math.floor(H.dev.fps) or "?"))
+			for _, fn in ipairs({"writefile", "readfile", "setclipboard", "loadstring", "identifyexecutor"}) do
+				add(fn .. ": " .. ((getgenv and getgenv()[fn]) and "var" or (typeof(_G[fn]) == "function" and "var" or "?")))
+			end
+			sec("MODÜLLER")
+			add(("Yüklenen: %d · yüklenemeyen: %d · Menü 2: %s"):format(H.mods, #H.fails, tostring(H.m2ok)))
+			for _, n in ipairs(H.fails) do add("  [!] " .. n .. ": " .. tostring(H.errtxt[n])) end
+			if H.m2ok == false then add("  [!] Menü 2: " .. tostring(H.m2err)) end
+			sec("KORUMA DURUMU")
+			add(H.centerText())
+			sec("TEŞHİS")
+			add(H.diagText or "(tarama yapılmadı)")
+			sec("KONSOL HATALARI (son 40)")
+			for i = math.max(1, #H.errs - 39), #H.errs do add(H.errs[i]) end
+			if #H.errs == 0 then add("(yok)") end
+			sec("LOG (son 30)")
+			for i = math.max(1, #logs - 29), #logs do add(logs[i]) end
+			sec("IŞINLANMA GÜNLÜĞÜ")
+			add(H.tpLogText and H.tpLogText() or "-")
+			sec("ŞÜPHELİLER")
+			add(H.susText and H.susText() or "-")
+			sec("DEV/LAG")
+			add(H.devText and H.devText() or "-")
+			sec("AÇIK ANAHTARLAR")
+			local on = {}
+			for _, k in ipairs(FLAGS) do if S[k] then on[#on + 1] = k end end
+			add(table.concat(on, ", "))
+			sec("SAYISAL AYARLAR")
+			local ks = {}
+			for k in pairs(CFG) do ks[#ks + 1] = k end
+			table.sort(ks)
+			for _, k in ipairs(ks) do add(k .. " = " .. tostring(CFG[k])) end
+			return table.concat(L, "\n")
+		end
+		function H.reportExport()
+			local text = H.fullReport()
+			local file = "AdminMenu_rip_rapor_" .. os.date("%m%d_%H%M%S") .. ".txt"
+			local saved = false
+			if typeof(writefile) == "function" then saved = pcall(writefile, file, text) end
+			if typeof(setclipboard) == "function" then pcall(setclipboard, text) end
+			toast(saved and ("Rapor kaydedildi: " .. file) or "Rapor panoya kopyalandı (dosya yazılamadı)")
+			H.viewer("Ayrıntılı rapor", text)
+		end
+	end)
+
+	-- Sayfalar (Menü 1 ızgara + Menü 2 sekmeleri)
+	H.safe("v39sayfalar", function()
+		local function addRows(page, idx, rows)
+			for _, pg in ipairs(H.TOOLS) do
+				if pg.page == page and pg.cards[idx] then
+					for _, r in ipairs(rows) do table.insert(pg.cards[idx].rows, r) end
+				end
+			end
+		end
+		addRows("Şüpheli", 1, {
+			{"tog", "esp2"},
+			{"tog", "streamassist"},
+			{"tog", "invis"},
+			{"btn", "Işınlanma Günlüğü", function() H.viewer("Işınlanma günlüğü", H.tpLogText and H.tpLogText() or "-") end},
+		})
+		table.insert(H.TOOLS, {page = "Merkez", cards = {
+			{title = "Yeni Korumalar", rows = {
+				{"tog", "esyaanti"},
+				{"tog", "esyahide"},
+				{"tog", "devlaganti"},
+				{"tog", "atesanti"},
+				{"step", "Eşya Yarıçapı", "esyaR", 8, 60, 4},
+				{"step", "Eşya Tetik (parça/2sn)", "esyaTrig", 3, 20, 1},
+				{"step", "Dev Parça Sınırı", "devParts", 60, 400, 20},
+				{"step", "Lag FPS Eşiği", "devFps", 8, 40, 2},
+				{"step", "Ateş Tetik (efekt/sn)", "fireRate", 4, 40, 2},
+				{"stat", "Eşya engellenen", function() return H.esya and H.esya.n or 0 end},
+				{"stat", "Efekt kapatılan", function() return H.fire and H.fire.n or 0 end},
+				{"stat", "FPS", function() return H.dev and math.floor(H.dev.fps) or 0 end},
+				{"btn", "Eşyaları Geri Getir", function() if H.esyaRestore then H.esyaRestore() end end},
+				{"btn", "Efektleri Geri Getir", function() if H.fireRestore then H.fireRestore() end end},
+				{"btn", "Lag Raporu", function() H.viewer("Dev/Lag raporu", H.devText and H.devText() or "-") end},
+			}},
+			{title = "Koruma Merkezi", w = 2, rows = {
+				{"report", "Koruma Durumu", function() return H.centerText and H.centerText() or "yok" end, H.centerBoxes},
+				{"btn", "Hatalı Modülleri Yeniden Dene", function()
+					local n, left = H.retryFailed()
+					toast(("Yeniden denendi: %d düzeldi, %d hâlâ hatalı"):format(n, left))
+				end},
+				{"btn", "Ayrıntılı Rapor (Dışa Aktar)", function() if H.reportExport then H.reportExport() end end},
+			}},
+		}})
+		table.insert(H.TOOLS, {page = "Arkadaş", cards = {
+			{title = "Arkadaşlar", rows = {
+				{"tog", "friendon"},
+				{"stat", "Çevrimiçi", function() return #H.friends.list end},
+				{"btn", "Yenile", function() if H.friendsRefresh then H.friendsRefresh(true) end end},
+			}},
+			{title = "Etkin Arkadaşlar", w = 2, rows = {
+				{"report", "Arkadaş Listesi", function() return H.friendText and H.friendText() or "yok" end, H.friendBoxes},
+			}},
+		}})
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Teşhis" and pg.cards[1] then
+				table.insert(pg.cards[1].rows, {"btn", "Ayrıntılı Rapor", function() if H.reportExport then H.reportExport() end end})
+			end
+		end
+	end)
+	task.spawn(function()
+		while alive do
+			task.wait(3)
+			if H.centerText then
+				local txt = H.centerText()
+				for _, b in ipairs(H.centerBoxes) do if b.Parent then b.Text = txt end end
+			end
+		end
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -5996,9 +6954,9 @@ H.safe("araclar", function()
 
 	-- bildirimlere ses
 	local oldToast = toastHook
-	toastHook = function(msg)
+	toastHook = function(msg, src)
 		H.sfx("note")
-		oldToast(msg)
+		oldToast(msg, src)
 	end
 end)
 
@@ -6061,10 +7019,10 @@ H.m2ok, H.m2err = pcall(function()
 	local CATS = {
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
-			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling"},
-		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch"},
+			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling", "esyaanti", "devlaganti", "atesanti"},
+		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon"},
 	}
-	CATS["Görsel"] = {"esp", "clock"}
+	CATS["Görsel"] = {"esp", "esp2", "streamassist", "invis", "clock"}
 	local CAT_ORDER = {"Hareket", "Koruma", "Gelişmiş", "Görsel"}
 	local ORDER = {}
 	M.catOf = {}
@@ -6372,7 +7330,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Merkez", "Arkadaş", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
@@ -6617,15 +7575,8 @@ H.m2ok, H.m2err = pcall(function()
 			bind(b.Activated, function() cb(b) end)
 			return b
 		end
-		gbtn("Git", withSel(function(p)
-			local r = root()
-			local tr = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-			if r and tr then
-				tpGrace = 0.5
-				r.AssemblyLinearVelocity = Vector3.zero
-				r.CFrame = tr.CFrame * CFrame.new(0, 0, 4)
-			end
-		end), 1)
+		gbtn("Git", withSel(function(p) H.tpToPlayer(p) end), 1)
+		gbtn("Işınlanma Günlüğü", function() if H.viewer then H.viewer("Işınlanma günlüğü", H.tpLogText and H.tpLogText() or "-") end end, 10)
 		M.bEsp = gbtn("ESP: kapalı", withSel(function(p) M.esp[p] = (not M.esp[p]) or nil end), 2)
 		M.bSpec = gbtn("İzle: kapalı", withSel(function(p) spectate(p) end), 3)
 		M.bMute = gbtn("Sustur: kapalı", withSel(function(p) muted[p.UserId] = (not muted[p.UserId]) or nil end), 4)
@@ -6961,7 +7912,7 @@ H.m2ok, H.m2err = pcall(function()
 			dirty = true
 		end, 7, 32)
 		toggleRow(b1, "clock", 8, false)
-		pill(b1, "Yenilikler (v" .. H.VER .. ")", function() showInfo(H.NOTES) end, 9, 32)
+		pill(b1, "Yenilikler (v" .. H.VER .. ")", function() H.showNotes() end, 9, 32)
 		pill(b1, H.splashText(), function(b)
 			UI.splashmode = ((UI.splashmode or 0) + 1) % 3
 			b.Text = H.splashText()
@@ -6969,7 +7920,7 @@ H.m2ok, H.m2err = pcall(function()
 		end, 10, 32)
 		pill(b1, "Açılışı Önizle", function() H.splashShow(true) end, 11, 32)
 		pill(b1, H.rgbText(), function(b)
-			UI.rgb = ((UI.rgb or 0) + 1) % 3
+			UI.rgb = ((UI.rgb or 0) + 1) % 4
 			H.rgbApply()
 			b.Text = H.rgbText()
 			dirty = true
@@ -7191,7 +8142,7 @@ task.delay(6, function()
 end)
 if UI.seen ~= H.VER then
 	UI.seen = H.VER
-	task.delay(5, function() pcall(showInfo, H.NOTES) end)
+	task.delay(5, function() pcall(H.showNotes) end)
 	task.delay(4, function() pcall(save) end)
 end
 dirty = false
