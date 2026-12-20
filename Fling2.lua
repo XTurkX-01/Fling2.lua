@@ -155,7 +155,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.6"
+H.VER = "3.9.8"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3871,6 +3871,13 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.8", "2026-12-20", {
+		"Menü 2 artık tek ana menü; Menü 1 sadece Eklenti ve Tuş Atama paneli olarak gizli kaldı (Ayar > Eklenti ve Tuş Atama paneli)",
+		"Düzeltme: 3.9.6'da Türkçe harfli tablo anahtarı yüzünden menü hiç açılmıyordu",
+		"Vehicle Fly: koltukta otururken yön girişi okunamıyorsa oyunun kontrol modülünden okunur",
+		"Araç Anti: VehicleSeat'siz ağır araçlar da algılanır; Çoklu Kayıt penceresindeki bağlantı sızıntısı giderildi",
+		"Arkadaş listesi daha yüksek, degrade arka plan daha açık",
+	}},
 	{"3.9.6", "2026-12-20", {
 		"Void v2: akış yarıçapı küçükse çok daha az derine iner; yarıçap dışındaki oyuncular kayıp raporunda 'uzakta, normal' sayılır (mesafe yazılır)",
 		"Arkadaşlar: profil resmi, görünen ad + altında @kullanıcı adı, daha sık yenileme, kaydırma düzeltildi, aynı sunucudakiler her zaman 'oyunda'",
@@ -6958,7 +6965,7 @@ H.safe("araclar", function()
 			return math.floor(s / 3600) .. " sa " .. math.floor(s % 3600 / 60) .. " dk"
 		end
 		function H.friendView(parent, height, order)
-			local maxH = math.max(170, gui.AbsoluteSize.Y - 190)
+			local maxH = math.max(230, gui.AbsoluteSize.Y - 190)
 			local sf = Instance.new("ScrollingFrame")
 			sf.Size = UDim2.new(1, -4, 0, math.min(height or 320, maxH))
 			sf.LayoutOrder = order or 0
@@ -7852,7 +7859,8 @@ H.safe("araclar", function()
 					if f.Parent then pcall(rebuild) end
 				end
 			end)
-			bind(Players.PlayerRemoving, function() task.delay(0.3, function() if f.Parent then pcall(rebuild) end end) end)
+			local prc = Players.PlayerRemoving:Connect(function() task.delay(0.3, function() if f.Parent then pcall(rebuild) end end) end)
+			f.Destroying:Connect(function() prc:Disconnect() end)
 		end
 
 		------------------------------------------------------------
@@ -7910,6 +7918,22 @@ H.safe("araclar", function()
 			if #act == 0 or not cam then return end
 			local look = cam.CFrame.LookVector
 			local md = h and h.MoveDirection or Vector3.zero
+			if md.Magnitude < 0.05 then
+				-- koltukta otururken MoveDirection boş kalabilir: oyunun kontrol modülünden oku
+				if V.ctl == nil then
+					V.ctl = false
+					pcall(function() V.ctl = require(lp.PlayerScripts:WaitForChild("PlayerModule", 1)):GetControls() end)
+				end
+				if V.ctl then
+					local okc, mv = pcall(function() return V.ctl:GetMoveVector() end)
+					if okc and typeof(mv) == "Vector3" and mv.Magnitude > 0.05 then
+						local cf = cam.CFrame
+						local fw = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+						local rt = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
+						if fw.Magnitude > 0.01 and rt.Magnitude > 0.01 then md = rt.Unit * mv.X + fw.Unit * (-mv.Z) end
+					end
+				end
+			end
 			local up = flyUp
 			if not UIS:GetFocusedTextBox() then
 				if UIS:IsKeyDown(Enum.KeyCode.E) then up = 1 elseif UIS:IsKeyDown(Enum.KeyCode.Q) then up = -1 end
@@ -7995,11 +8019,19 @@ H.safe("araclar", function()
 		-- yerel araç anti: yakındaki başkalarının araç/gemileri sadece sende içinden geçilir olur
 		task.spawn(function()
 			for i, d in ipairs(workspace:GetDescendants()) do
-				if d:IsA("VehicleSeat") then V.seats[d] = true end
+				if d:IsA("VehicleSeat") or (d:IsA("Seat") and not d.Anchored and d.AssemblyMass > 150) then V.seats[d] = true end
 				if i % 4000 == 0 then task.wait() end
 			end
 		end)
-		bind(workspace.DescendantAdded, function(d) if d:IsA("VehicleSeat") then V.seats[d] = true end end)
+		bind(workspace.DescendantAdded, function(d)
+			if d:IsA("VehicleSeat") then
+				V.seats[d] = true
+			elseif d:IsA("Seat") then
+				task.delay(1.5, function()
+					if d.Parent and not d.Anchored and d.AssemblyMass > 150 then V.seats[d] = true end
+				end)
+			end
+		end)
 		local function restoreModel(m)
 			local o = V.anti[m]
 			if not o then return end
@@ -8103,7 +8135,7 @@ H.safe("araclar", function()
 			paint(function()
 				g.Color = ColorSequence.new({
 					ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
-					ColorSequenceKeypoint.new(0.55, Color3.new(0.72, 0.72, 0.72)),
+					ColorSequenceKeypoint.new(0.55, Color3.new(0.86, 0.86, 0.86)),
 					ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1):Lerp(COL.accent, 0.4)),
 				})
 			end)
@@ -9132,7 +9164,7 @@ H.m2ok, H.m2err = pcall(function()
 	do
 		local p = pages2["Ayar"]
 		local _, b1 = card(p, "Görünüm", 0, 0.5, 0, 1)
-		pillRow(b1, "Menü 1", function() H.setLayout(1) end, "Menü 2", function() H.setLayout(2) end, 1)
+		pill(b1, "Eklenti ve Tuş Atama paneli", function() H.setLayout(1) if showTab then showTab("Eklenti") end end, 1, 32)
 		M.themeBtn = pill(b1, "Tema: " .. THEMES[themeIdx].n, function(b)
 			applyTheme(themeIdx + 1)
 			b.Text = "Tema: " .. THEMES[themeIdx].n
@@ -9178,9 +9210,9 @@ H.m2ok, H.m2err = pcall(function()
 		label(b2, {
 			Size = UDim2.new(1, -4, 0, 70), LayoutOrder = 1, TextWrapped = true, TextColor3 = GRAY,
 			TextYAlignment = Enum.TextYAlignment.Top,
-			Text = "RightShift: menüyü aç/kapat.\nSağ üstteki – düğmesi menüyü küçültür, sürüklenebilir düğme geri açar.\nEklentiler ve tuş atama Menü 1'de.",
+			Text = "RightShift: menüyü aç/kapat.\nSağ üstteki – düğmesi menüyü küçültür, sürüklenebilir düğme geri açar.\nEklentiler ve tuş atama için Ayar > Eklenti ve Tuş Atama paneli.",
 		})
-		pill(b2, "Menü 1'e geç (Eklentiler)", function()
+		pill(b2, "Eklenti paneli", function()
 			H.setLayout(1)
 			showTab("Eklenti")
 		end, 2, 32)
@@ -9237,12 +9269,11 @@ H.m2ok, H.m2err = pcall(function()
 			openB.Visible = false
 			H.popIn(main)
 		end
-		if H.layoutBtn then H.layoutBtn.Text = "Menü Stili: " .. UI.layout end
 	end
 
-	H.layoutBtn = btn(P5, "Menü Stili: " .. (UI.layout == 2 and 2 or 1), function()
-		H.setLayout(UI.layout == 2 and 1 or 2)
-	end, "menu stili degistir yerlesim")
+	H.layoutBtn = btn(P5, "< Ana Menüye Dön", function()
+		H.setLayout(2)
+	end, "ana menuye don")
 
 	-- anahtar değişince Menü 2 anahtarları da güncellensin
 	for k, f in pairs(T) do
@@ -9354,9 +9385,9 @@ H.m2ok, H.m2err = pcall(function()
 	M.applyFilter()
 	M.show("Ana")
 	M.sync()
-	if UI.layout == 2 then H.setLayout(2) end
+	H.setLayout(2) -- Menü 2 artık ana menü; Menü 1 sadece eklenti/tuş paneli olarak gizli kalır
 end)
-if not H.m2ok then warn("[AdminMenu] Menü 2 yüklenemedi: " .. tostring(H.m2err)) end
+if not H.m2ok then UI.layout = 1 warn("[AdminMenu] Menü 2 yüklenemedi: " .. tostring(H.m2err)) end
 
 
 ------------------------------------------------------------
