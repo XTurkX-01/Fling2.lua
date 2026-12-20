@@ -84,7 +84,7 @@ local FLAGS = {
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
 	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
-	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "invis", "friendon", "saveall", "reattach",
+	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "friendon", "saveall", "reattach",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -151,7 +151,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.3"
+H.VER = "3.9.4"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -1236,7 +1236,7 @@ local inVoid, voidOrigin, voidPlat, voidTok = false, nil, nil, 0
 local counter = {} -- Counterattack durumu (phase: nil | "away" | "check")
 
 function H.streamReq(pos, t)
-	local ok, e = pcall(function() workspace:RequestStreamAroundAsync(pos, t or 1.5) end)
+	local ok, e = pcall(function() lp:RequestStreamAroundAsync(pos, t or 1.5) end)
 	if not ok then H.streamErr = tostring(e) end
 	return ok
 end
@@ -3866,6 +3866,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.4", "2026-12-20", {
+		"KÖK HATA bulundu: akış isteği yanlış yerden çağrılıyordu (Workspace yerine Player:RequestStreamAroundAsync olmalıydı), bu yüzden akış yardımcısı hiç çalışmamıştı",
+		"Akıştan çıkan oyuncular artık 'şüpheli/hayalet' sayılmaz; ESP v2 ve ışınlanma, yüklü olmayan oyuncunun son konumunu kullanır",
+		"Yerel görünmezlik özelliği kaldırıldı",
+	}},
 	{"3.9.3", "2026-12-20", {
 		"Void v2: dünya merkezine (0,y,0) değil, bulunduğun noktanın altına gider; derinlik akış yarıçapına göre ayarlanır (oyuncular yüklü kalır). Eski davranış: Merkez > Void v2 konum = 0",
 		"Kayıp oyuncu raporu ayrıntılandı (akış yarıçapı, karakterin Parent durumu, akış isteği hatası) + deneysel yeniden bağlama seçeneği",
@@ -4044,6 +4049,7 @@ H.safe("esp", function()
 		for _, p in ipairs(Players:GetPlayers()) do
 			if p ~= lp then
 				local ch = p.Character
+				if ch and not ch:IsDescendantOf(workspace) then ch = nil end
 				local head = ch and ch:FindFirstChild("Head")
 				local pr = ch and ch:FindFirstChild("HumanoidRootPart")
 				local picked = H.espSel[p]
@@ -4656,7 +4662,6 @@ H.INFO2 = {
 	atesanti = {"Ateş Anti", "Ateş, duman ve patlama spamını kapat"},
 	esp2 = {"ESP v2 (Avcı)", "Görünmez ve karakteri olmayanları avla"},
 	streamassist = {"Akış Yardımcısı", "Kaybolan oyuncuları son konumdan yeniden yükle"},
-	invis = {"Yerel Görünmezlik", "Karakterini sadece kendi ekranında gizle"},
 	friendon = {"Arkadaş Bildirimi", "Arkadaşın çevrimiçi olunca veya oyuna girince haber ver"},
 	saveall = {"Tüm Sohbeti Kaydet", "Sohbetteki bütün mesajları Kaydedilenler'e yaz"},
 	reattach = {"Kayıp Karakteri Bağla (deneysel)", "Void sonrası workspace dışı karakterleri geri bağlamayı dene"},
@@ -5982,13 +5987,14 @@ H.safe("araclar", function()
 
 		local function sample(p, e, now)
 			local ch = p.Character
+			if ch and not ch:IsDescendantOf(workspace) then ch = nil end
 			local pr = ch and ch:FindFirstChild("HumanoidRootPart")
 			local hu = ch and ch:FindFirstChildOfClass("Humanoid")
 			local head = ch and ch:FindFirstChild("Head")
 			if not pr or not hu then
 				e.nochar = e.nochar or now
 				e.last = nil
-				if now - e.nochar > 12 and now - e.born > 15 then hit(e, "karakter yok", 0.3) end
+				if now - e.nochar > 12 and now - e.born > 15 and not workspace.StreamingEnabled then hit(e, "karakter yok", 0.3) end
 				return
 			end
 			e.nochar = nil
@@ -6304,14 +6310,19 @@ H.safe("araclar", function()
 				for _, p in ipairs(Players:GetPlayers()) do
 					if p ~= lp then
 						local ch = p.Character
-						local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+						local pr0 = ch and ch:FindFirstChild("HumanoidRootPart")
+						local pr = (pr0 and pr0:IsDescendantOf(workspace)) and pr0 or nil
 						local sn = H.seen[p]
-						if pr and pr.Parent then
+						if pr then
 							if not sn then sn = {} H.seen[p] = sn end
 							sn.pos, sn.t, sn.ok, sn.miss, sn.reqN = pr.Position, now, true, nil, 0
-						elseif sn then
-							sn.ok = false
-							sn.miss = sn.miss or now
+						else
+							if not sn and pr0 then sn = {} H.seen[p] = sn end
+							if sn then
+								sn.ok = false
+								sn.miss = sn.miss or now
+								if pr0 and not sn.pos then sn.pos = pr0.Position end
+							end
 						end
 						local mark = not H.isIG(p) and (S.esp or S.esp2 or H.espSel[p])
 						local name = p.DisplayName
@@ -6327,11 +6338,10 @@ H.safe("araclar", function()
 							if mark and age >= 0.4 then
 								local near = mr and (mr.Position - sn.pos).Magnitude < 120
 								local cls, col
-								if streaming and (sn.reqN or 0) < 2 then
-									cls, col = "akış dışı", ORG
-								elseif streaming and not near then
-									cls, col = "akış dışı (uzak)", ORG
-								elseif age > 10 or streaming then
+								if streaming then
+									-- akış açıkken karakter yok = büyük ihtimalle sadece yüklü değil (hayalet denemez)
+									cls, col = near and "akış dışı (yükleniyor)" or "akış dışı (uzak)", ORG
+								elseif age > 10 then
 									cls, col = "HAYALET? karakter yok", RED
 									local e = H.sus and H.sus[p]
 									if e then e.score = math.min(20, e.score + 0.05) e.why["hayalet"] = now end
@@ -6360,21 +6370,6 @@ H.safe("araclar", function()
 				end
 				for p in pairs(H.e2) do if not p.Parent then kill(p) end end
 				for p in pairs(H.seen) do if not p.Parent then H.seen[p] = nil end end
-				-- yerel görünmezlik: sadece SENİN ekranında
-				local c = lp.Character
-				if S.invis and c then
-					H.invOn = true
-					for _, d in ipairs(c:GetDescendants()) do
-						if d:IsA("BasePart") and d.LocalTransparencyModifier < 1 then d.LocalTransparencyModifier = 1 end
-					end
-				elseif H.invOn then
-					H.invOn = false
-					if c then
-						for _, d in ipairs(c:GetDescendants()) do
-							if d:IsA("BasePart") then d.LocalTransparencyModifier = 0 end
-						end
-					end
-				end
 				task.wait(0.15)
 			end
 		end)
@@ -6396,7 +6391,7 @@ H.safe("araclar", function()
 			local function found()
 				local ch = p.Character
 				local pr = ch and ch:FindFirstChild("HumanoidRootPart")
-				if pr and pr.Parent then
+				if pr and pr:IsDescendantOf(workspace) then
 					local sn = H.seen[p]
 					if not sn then sn = {} H.seen[p] = sn end
 					sn.pos, sn.t, sn.ok, sn.miss = pr.Position, os.clock(), true, nil
@@ -6477,9 +6472,10 @@ H.safe("araclar", function()
 					local function dest()
 						local ch = p.Character
 						local pr = ch and ch:FindFirstChild("HumanoidRootPart")
-						if pr and pr.Parent then return pr.CFrame * CFrame.new(0, 0, 4), "canlı" end
+						if pr and pr:IsDescendantOf(workspace) then return pr.CFrame * CFrame.new(0, 0, 4), "canlı" end
 						local sn = H.seen and H.seen[p]
 						if sn and sn.pos then return CFrame.new(sn.pos + Vector3.new(0, 3, 4)), "son konum" end
+						if pr then return CFrame.new(pr.Position + Vector3.new(0, 3, 4)), "son konum" end
 						return nil
 					end
 					local cf, src = dest()
@@ -7248,7 +7244,6 @@ H.safe("araclar", function()
 		addRows("Şüpheli", 1, {
 			{"tog", "esp2"},
 			{"tog", "streamassist"},
-			{"tog", "invis"},
 			{"btn", "Işınlanma Günlüğü", function() H.viewer("Işınlanma günlüğü", H.tpLogText and H.tpLogText() or "-") end},
 		})
 		table.insert(H.TOOLS, {page = "Merkez", cards = {
@@ -7441,7 +7436,7 @@ H.m2ok, H.m2err = pcall(function()
 			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling", "esyaanti", "devlaganti", "atesanti"},
 		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "saveall", "reattach"},
 	}
-	CATS["Görsel"] = {"esp", "esp2", "streamassist", "invis", "clock"}
+	CATS["Görsel"] = {"esp", "esp2", "streamassist", "clock"}
 	local CAT_ORDER = {"Hareket", "Koruma", "Gelişmiş", "Görsel"}
 	local ORDER = {}
 	M.catOf = {}
