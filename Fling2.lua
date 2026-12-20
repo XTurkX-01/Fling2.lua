@@ -65,6 +65,8 @@ local CFG = {
 	fireRate  = 12,   -- Ateş anti: 1 sn içinde bu kadar yeni efekt = spam
 	tpTries   = 3,    -- doğrulamalı ışınlanma: deneme sayısı
 	tpTimeout = 6,    -- doğrulamalı ışınlanma: zaman aşımı (sn)
+	v2Flat    = 1,    -- Void v2: 1 = olduğun yerin altına git (oyuncular yüklü kalır), 0 = eski (0,y,0)
+	v2Depth   = 500,  -- Void v2: en fazla bu kadar aşağı (akış yarıçapına göre kısalır)
 	tpSearch  = 45,   -- yüklü olmayan hedefi haritada arama süresi (sn)
 	espMax    = 0,    -- ESP en fazla bu mesafede (0 = sınırsız)
 	flingDv   = 100,  -- tek karede bu kadar ani hız değişimi = fling darbesi (+ yürüme hızı)
@@ -82,7 +84,7 @@ local FLAGS = {
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
 	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
-	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "invis", "friendon",
+	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "invis", "friendon", "saveall", "reattach",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -149,7 +151,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.2"
+H.VER = "3.9.3"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -1233,13 +1235,18 @@ end
 local inVoid, voidOrigin, voidPlat, voidTok = false, nil, nil, 0
 local counter = {} -- Counterattack durumu (phase: nil | "away" | "check")
 
+function H.streamReq(pos, t)
+	local ok, e = pcall(function() workspace:RequestStreamAroundAsync(pos, t or 1.5) end)
+	if not ok then H.streamErr = tostring(e) end
+	return ok
+end
 -- void'dayken eski bölgeyi akışta tut: oyuncular/harita yükten çıkmasın
 function H.keepStream(pos, secs)
 	if not workspace.StreamingEnabled then return end
 	task.spawn(function()
 		local t0 = os.clock()
 		while alive and os.clock() - t0 < secs and (inVoid or os.clock() - t0 < 0.9) do
-			pcall(function() workspace:RequestStreamAroundAsync(pos, 0.5) end)
+			H.streamReq(pos, 0.5)
 			task.wait(0.2)
 		end
 	end)
@@ -1326,17 +1333,37 @@ function H.voidV2()
 	local ok = pcall(function() workspace.FallenPartsDestroyHeight = -1000 end)
 	-- sınır değiştirilemezse ölmemek için sınırın üstünde kal
 	local y = ok and -500 or (oldHeight + 60)
+	local vx, vz = 0, 0
 
 	voidOrigin = r.CFrame
 	if not groundBelow(voidOrigin) and lastSafe then voidOrigin = lastSafe end
 	H.keepStream(voidOrigin.Position, 3)
+	if CFG.v2Flat == 1 then
+		-- (0,y,0)'a gitmek, haritanın uzak yerinde olan herkesi akıştan çıkarıyordu: bulunduğun noktanın tam altına git
+		local depth = CFG.v2Depth
+		if workspace.StreamingEnabled then
+			local rad = 1024
+			pcall(function() rad = workspace.StreamingTargetRadius end)
+			depth = math.max(120, math.min(depth, math.floor(math.min(rad, 1024) * 0.45)))
+		end
+		vx, vz = voidOrigin.Position.X, voidOrigin.Position.Z
+		y = math.max(voidOrigin.Position.Y - depth, ok and -900 or (oldHeight + 60))
+	end
+	if H.vanishNote then
+		local n = 0
+		for _, pl in ipairs(Players:GetPlayers()) do
+			local c = pl ~= lp and pl.Character
+			if c and c:IsDescendantOf(workspace) then n += 1 end
+		end
+		H.vanishNote(("void v2 başladı: %d oyuncu yüklüydü · hedef X=%d Y=%d Z=%d"):format(n, math.floor(vx), math.floor(y), math.floor(vz)))
+	end
 	inVoid = true -- anti-TP / anti-void geri çekmesin
 	voidTok += 1
 	local my = voidTok
 	tpGrace = 1
 	r.AssemblyLinearVelocity = Vector3.zero
 	r.AssemblyAngularVelocity = Vector3.zero
-	r.CFrame = CFrame.new(0, y, 0) * r.CFrame.Rotation
+	r.CFrame = CFrame.new(vx, y, vz) * r.CFrame.Rotation
 
 	task.delay(0.7, function()
 		if inVoid and voidTok == my then voidBack() end
@@ -3839,6 +3866,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.3", "2026-12-20", {
+		"Void v2: dünya merkezine (0,y,0) değil, bulunduğun noktanın altına gider; derinlik akış yarıçapına göre ayarlanır (oyuncular yüklü kalır). Eski davranış: Merkez > Void v2 konum = 0",
+		"Kayıp oyuncu raporu ayrıntılandı (akış yarıçapı, karakterin Parent durumu, akış isteği hatası) + deneysel yeniden bağlama seçeneği",
+		"Kaydedilenler sekmesi: hedef/anahtar kelime (ve istenirse tüm sohbet) mesajları güne göre ayrılır, dosyada saklanır, kopyalanır",
+	}},
 	{"3.9.2", "2026-12-19", {
 		"Işınlanma: bu istemcide yüklü olmayan oyuncuya da gidilir; harita doğma noktaları ve ızgara üzerinden akış taraması yapılır (tekrar basmak iptal eder)",
 	}},
@@ -4626,6 +4658,8 @@ H.INFO2 = {
 	streamassist = {"Akış Yardımcısı", "Kaybolan oyuncuları son konumdan yeniden yükle"},
 	invis = {"Yerel Görünmezlik", "Karakterini sadece kendi ekranında gizle"},
 	friendon = {"Arkadaş Bildirimi", "Arkadaşın çevrimiçi olunca veya oyuna girince haber ver"},
+	saveall = {"Tüm Sohbeti Kaydet", "Sohbetteki bütün mesajları Kaydedilenler'e yaz"},
+	reattach = {"Kayıp Karakteri Bağla (deneysel)", "Void sonrası workspace dışı karakterleri geri bağlamayı dene"},
 	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
 	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
 }
@@ -4982,6 +5016,7 @@ H.safe("araclar", function()
 		local lastMsg = {}
 		local function check(name, text, uid)
 			if H.onChat then pcall(H.onChat, name, text, uid) end
+			if S.saveall and uid ~= lp.UserId and H.keep then pcall(H.keep, name, text, "sohbet", uid) end
 			if not S.kwalert or uid == lp.UserId then return end
 			local key = tostring(uid) .. text
 			if lastMsg[key] and os.clock() - lastMsg[key] < 1 then return end
@@ -4991,6 +5026,7 @@ H.safe("araclar", function()
 			for _, w in ipairs(list) do
 				if low:find(w, 1, true) then
 					lastMsg[key] = os.clock()
+					if H.keep then pcall(H.keep, name, text, "anahtar: " .. w, uid) end
 					local msg = name .. ": " .. text:sub(1, 80)
 					pushLog("Anahtar kelime [" .. w .. "] " .. msg)
 					toast("[" .. w .. "] " .. msg)
@@ -5432,6 +5468,7 @@ H.safe("araclar", function()
 			if S.targetlog and H.tgtId == uid then
 				H.tmsgs += 1
 				addLog(text)
+				if H.keep then pcall(H.keep, name, text, "hedef", uid) end
 			end
 			if S.parrot and H.ptgtId == uid and uid ~= lp.UserId then H.parrotSay(text) end
 		end
@@ -6142,7 +6179,7 @@ H.safe("araclar", function()
 	-- v3.9: ESP v2, akış yardımcısı, doğrulamalı ışınlanma, Eşya.anti, Dev/Lag anti,
 	--       Ateş anti, arkadaş paneli, koruma merkezi, ayrıntılı rapor
 	--------------------------------------------------------
-	H.centerBoxes, H.friendBoxes = {}, {}
+	H.centerBoxes, H.friendBoxes, H.savedBoxes = {}, {}, {}
 	H.friends = {list = {}, t = -99, since = {}, names = {}, prev = nil}
 	H.tpLog = {}
 
@@ -6258,10 +6295,10 @@ H.safe("araclar", function()
 				prevVoid = inVoid
 				local streaming = workspace.StreamingEnabled
 				-- void dönüşünde çevremi yeniden yükle
-				if S.streamassist and streaming and mr and now - retT < 6 and now - lastSelfReq > 1.5 then
+				if S.streamassist and streaming and mr and now - retT < 15 and now - lastSelfReq > 0.6 then
 					lastSelfReq = now
 					local pos = mr.Position
-					task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 3) end) end)
+					task.spawn(function() H.streamReq(pos, 3) end)
 				end
 				local reqCount = 0
 				for _, p in ipairs(Players:GetPlayers()) do
@@ -6284,7 +6321,7 @@ H.safe("araclar", function()
 								sn.reqT, sn.reqN = now, (sn.reqN or 0) + 1
 								reqCount += 1
 								local pos = sn.pos
-								task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end) end)
+								task.spawn(function() H.streamReq(pos, 2) end)
 							end
 							local age = now - (sn.miss or now)
 							if mark and age >= 0.4 then
@@ -6418,7 +6455,7 @@ H.safe("araclar", function()
 			for i = 1, total do
 				if H.tpCancel or not p.Parent or os.clock() - t0 > CFG.tpSearch then break end
 				local pt = pts[i]
-				pcall(function() workspace:RequestStreamAroundAsync(pt, 1.5) end)
+				H.streamReq(pt, 1.5)
 				for _ = 1, 3 do
 					if found() then return true end
 					task.wait(0.15)
@@ -6478,7 +6515,7 @@ H.safe("araclar", function()
 					if src == "son konum" then toast("Hedef yüklü değil, son bilinen konuma gidiliyor") end
 					if workspace.StreamingEnabled then
 						local pos = cf.Position
-						pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end)
+						H.streamReq(pos, 2)
 						cf, src = dest()
 						if not cf then tlog(name .. ": akış sonrası konum kayboldu") toast("Işınlanma başarısız") return end
 					end
@@ -6973,9 +7010,10 @@ H.safe("araclar", function()
 			if #H.vanish.log == 0 then return "Henüz void/ışınlanma sonrası kontrol yapılmadı." end
 			return table.concat(H.vanish.log, "\n")
 		end
-		local function snap(tag)
+		function H.vanishNote(s) addLog(s) end
+		local function snap(tag, reattach)
 			local streaming = workspace.StreamingEnabled
-			local bad, total, reqs = {}, 0, 0
+			local bad, total, reqs, details = {}, 0, 0, {}
 			for _, p in ipairs(Players:GetPlayers()) do
 				if p ~= lp then
 					total += 1
@@ -6997,6 +7035,13 @@ H.safe("araclar", function()
 						why = "karakter yok (akış dışı / yüklenmedi)"
 					elseif not inWs then
 						why = "karakter workspace dışında"
+						if #details < 4 then
+							details[#details + 1] = ("   > %s: Parent=%s çocuk=%d HRP=%s"):format(p.Name, tostring(ch.Parent), #ch:GetChildren(), tostring(ch:FindFirstChild("HumanoidRootPart") ~= nil))
+						end
+						if reattach and S.reattach then
+							local okr, er = pcall(function() ch.Parent = workspace end)
+							details[#details + 1] = "   > yeniden bağlama " .. p.Name .. ": " .. (okr and "denendi" or tostring(er))
+						end
 					elseif not pr then
 						why = "HumanoidRootPart yok (tam yüklenmedi)"
 					elseif hidLTM > 0 then
@@ -7019,7 +7064,7 @@ H.safe("araclar", function()
 						if (not pr) and streaming and S.streamassist and sn and sn.pos and reqs < 3 then
 							reqs += 1
 							local pos = sn.pos
-							task.spawn(function() pcall(function() workspace:RequestStreamAroundAsync(pos, 2) end) end)
+							task.spawn(function() H.streamReq(pos, 2) end)
 						end
 					end
 				end
@@ -7028,14 +7073,17 @@ H.safe("araclar", function()
 			for _, k in ipairs({"esyaanti", "devlaganti", "antidev", "antifling", "antifling2", "anticlickfling", "antilag"}) do
 				if S[k] then on[#on + 1] = k end
 			end
-			addLog(("%s · akış %s · %d oyuncu, %d sorunlu · açık: %s"):format(tag, streaming and "AÇIK" or "kapalı", total, #bad, #on > 0 and table.concat(on, ",") or "-"))
+			local rad = "?"
+			pcall(function() rad = tostring(workspace.StreamingTargetRadius) end)
+			addLog(("%s · akış %s (yarıçap %s) · %d oyuncu, %d sorunlu · açık: %s · akış isteği hatası: %s"):format(tag, streaming and "AÇIK" or "kapalı", rad, total, #bad, #on > 0 and table.concat(on, ",") or "-", tostring(H.streamErr)))
 			for _, b in ipairs(bad) do addLog("   " .. b) end
+			for _, dline in ipairs(details) do addLog(dline) end
 			return bad
 		end
-		function H.vanishFix(tag)
+		function H.vanishFix(tag, reattach)
 			H.noHideUntil = os.clock() + 20
 			H.calmAfter = math.max(H.calmAfter or 0, os.clock() + 15)
-			return snap(tag or "elle kontrol")
+			return snap(tag or "elle kontrol", reattach)
 		end
 		local prev, lastTp = false, 0
 		task.spawn(function()
@@ -7054,7 +7102,7 @@ H.safe("araclar", function()
 							task.wait(at - waited)
 							waited = at
 							if not alive then return end
-							bad = H.vanishFix(trig .. " +" .. at .. "sn")
+							bad = H.vanishFix(trig .. " +" .. at .. "sn", at == 5)
 							if at == 5 and #bad > 0 then
 								toast(("%s sonrası %d oyuncu görünmüyor, kurtarma deneniyor (Merkez > Kayıp Raporu)"):format(trig, #bad))
 							end
@@ -7064,6 +7112,128 @@ H.safe("araclar", function()
 				end
 			end
 		end)
+	end)
+
+	-- Kaydedilenler: sohbette yakalanan mesajlar (hedef, anahtar kelime, istenirse tüm sohbet), güne göre ayrılır, dosyada saklanır
+	H.safe("kaydedilenler", function()
+		local FILE, ATTR = "AdminMenu_rip_kayitlar.json", "AM_Kayitlar"
+		local store = H.read(FILE, ATTR)
+		if type(store) ~= "table" then store = {} end
+		H.saved = {}
+		for _, e in ipairs(store) do
+			if type(e) == "table" and type(e.t) == "number" and type(e.n) == "string" and type(e.m) == "string" then
+				H.saved[#H.saved + 1] = {t = e.t, n = e.n, m = e.m, g = type(e.g) == "string" and e.g or ""}
+			end
+		end
+		H.savedDirty, H.savedDay = false, 0 -- 0 = en yeni gün
+		local lastK, lastN = {}, 0
+		function H.keep(name, text, tag, uid)
+			text = tostring(text)
+			local now = os.clock()
+			local key = tostring(uid) .. "|" .. text
+			local prev = lastK[key]
+			if prev and now - prev[1] < 2 then
+				if not prev[2].g:find(tag, 1, true) then prev[2].g = prev[2].g .. ", " .. tag H.savedDirty = true end
+				return
+			end
+			local e = {t = os.time(), n = tostring(name), m = text:sub(1, 400), g = tag}
+			lastK[key] = {now, e}
+			lastN += 1
+			if lastN > 300 then lastK, lastN = {}, 0 end
+			H.saved[#H.saved + 1] = e
+			if #H.saved > 3000 then table.remove(H.saved, 1) end
+			H.savedDirty = true
+		end
+		local function days()
+			local order, map = {}, {}
+			for _, e in ipairs(H.saved) do
+				local d = os.date("%Y-%m-%d", e.t)
+				if not map[d] then map[d] = {} order[#order + 1] = d end
+				table.insert(map[d], e)
+			end
+			table.sort(order, function(a, b) return a > b end)
+			return order, map
+		end
+		local function lineOf(e)
+			return ("[%s] %s%s: %s"):format(os.date("%H:%M:%S", e.t), e.n, e.g ~= "" and (" (" .. e.g .. ")") or "", e.m)
+		end
+		function H.savedText()
+			local order, map = days()
+			if #order == 0 then
+				return "Henüz kaydedilmiş mesaj yok.\n(Target'ın yazdıkları, anahtar kelime eşleşmeleri ve açıksa tüm sohbet buraya düşer.)"
+			end
+			H.savedDay = math.max(0, math.min(H.savedDay, #order - 1))
+			local d = order[H.savedDay + 1]
+			local L = {("GÜN %d/%d: %s · %d mesaj"):format(H.savedDay + 1, #order, d, #map[d])}
+			local ds = {}
+			for i = 1, math.min(#order, 8) do ds[#ds + 1] = ("%s (%d)"):format(order[i], #map[order[i]]) end
+			L[#L + 1] = "Günler: " .. table.concat(ds, " · ") .. (#order > 8 and " …" or "")
+			L[#L + 1] = ""
+			local lines, size = {}, 0
+			for i = #map[d], 1, -1 do
+				local s = lineOf(map[d][i])
+				size += #s + 1
+				if size > 13000 then lines[#lines + 1] = "(daha eski satırlar için 'Bu Günü Kopyala')" break end
+				lines[#lines + 1] = s
+			end
+			for i = #lines, 1, -1 do L[#L + 1] = lines[i] end
+			return table.concat(L, "\n")
+		end
+		function H.savedFull()
+			local order, map = days()
+			if #order == 0 then return "" end
+			local d = order[math.max(0, math.min(H.savedDay, #order - 1)) + 1]
+			local L = {"GÜN: " .. d}
+			for _, e in ipairs(map[d]) do L[#L + 1] = lineOf(e) end
+			return table.concat(L, "\n")
+		end
+		function H.savedRefresh()
+			local txt = H.savedText()
+			for _, b in ipairs(H.savedBoxes) do if b.Parent then b.Text = txt end end
+		end
+		function H.savedGo(delta)
+			if delta == 0 then H.savedDay = 0 else H.savedDay = math.max(0, H.savedDay + delta) end
+			H.savedRefresh()
+		end
+		function H.savedCopy()
+			local t = H.savedFull()
+			if t == "" then toast("Kayıt yok") return end
+			if typeof(setclipboard) == "function" then pcall(setclipboard, t) toast("Kopyalandı") else H.viewer("Kaydedilenler", t) end
+		end
+		function H.savedDelDay()
+			if os.clock() - (H.delArm or -9) > 4 then
+				H.delArm = os.clock()
+				toast("Bu günü silmek için 4 sn içinde tekrar bas")
+				return
+			end
+			H.delArm = nil
+			local order = days()
+			local d = order[H.savedDay + 1]
+			if not d then return end
+			local keep = {}
+			for _, e in ipairs(H.saved) do if os.date("%Y-%m-%d", e.t) ~= d then keep[#keep + 1] = e end end
+			H.saved = keep
+			H.savedDirty = true
+			H.savedRefresh()
+			toast(d .. " silindi")
+		end
+		function H.savedFlush()
+			if not H.savedDirty then return end
+			if H.write(FILE, ATTR, H.saved) then H.savedDirty = false end
+		end
+		task.spawn(function()
+			while alive do
+				task.wait(15)
+				pcall(H.savedFlush)
+			end
+		end)
+		task.spawn(function()
+			while alive do
+				task.wait(5)
+				pcall(H.savedRefresh)
+			end
+		end)
+		gui.Destroying:Connect(function() pcall(H.savedFlush) end)
 	end)
 
 	-- Sayfalar (Menü 1 ızgara + Menü 2 sekmeleri)
@@ -7087,6 +7257,9 @@ H.safe("araclar", function()
 				{"tog", "esyahide"},
 				{"tog", "devlaganti"},
 				{"tog", "atesanti"},
+				{"tog", "reattach"},
+				{"step", "Void v2 konum (1=altım, 0=merkez)", "v2Flat", 0, 1, 1},
+				{"step", "Void v2 derinlik", "v2Depth", 100, 900, 50},
 				{"step", "Eşya Yarıçapı", "esyaR", 8, 60, 4},
 				{"step", "Eşya Tetik (parça/2sn)", "esyaTrig", 3, 20, 1},
 				{"step", "Dev Parça Sınırı", "devParts", 60, 400, 20},
@@ -7113,6 +7286,21 @@ H.safe("araclar", function()
 					end
 				end},
 				{"btn", "Void Sonrası Kayıp Raporu", function() H.viewer("Kayıp oyuncu raporu", H.vanishText and H.vanishText() or "-") end},
+			}},
+		}})
+		table.insert(H.TOOLS, {page = "Kaydedilenler", cards = {
+			{title = "Kayıt", rows = {
+				{"tog", "saveall"},
+				{"stat", "Toplam mesaj", function() return H.saved and #H.saved or 0 end},
+				{"btn", "< Önceki Gün", function() if H.savedGo then H.savedGo(1) end end},
+				{"btn", "Sonraki Gün >", function() if H.savedGo then H.savedGo(-1) end end},
+				{"btn", "En Yeni Gün", function() if H.savedGo then H.savedGo(0) end end},
+				{"btn", "Bu Günü Kopyala", function() if H.savedCopy then H.savedCopy() end end},
+				{"btn", "Bu Günü Büyük Aç", function() if H.savedFull then H.viewer("Kaydedilenler", H.savedFull()) end end},
+				{"btn", "Bu Günü Sil", function() if H.savedDelDay then H.savedDelDay() end end},
+			}},
+			{title = "Kaydedilen Mesajlar", w = 2, rows = {
+				{"report", "Kaydedilen Mesajlar", function() return H.savedText and H.savedText() or "yok" end, H.savedBoxes},
 			}},
 		}})
 		table.insert(H.TOOLS, {page = "Arkadaş", cards = {
@@ -7251,7 +7439,7 @@ H.m2ok, H.m2err = pcall(function()
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling", "esyaanti", "devlaganti", "atesanti"},
-		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon"},
+		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "saveall", "reattach"},
 	}
 	CATS["Görsel"] = {"esp", "esp2", "streamassist", "invis", "clock"}
 	local CAT_ORDER = {"Hareket", "Koruma", "Gelişmiş", "Görsel"}
@@ -7561,7 +7749,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Merkez", "Arkadaş", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Merkez", "Arkadaş", "Kaydedilenler", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
 
 	function M.show(name)
 		M.page = name
