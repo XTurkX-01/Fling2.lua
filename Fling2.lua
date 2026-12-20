@@ -151,7 +151,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.4"
+H.VER = "3.9.5"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -1351,9 +1351,10 @@ function H.voidV2()
 	end
 	if H.vanishNote then
 		local n = 0
+		H.vanishPre = {}
 		for _, pl in ipairs(Players:GetPlayers()) do
 			local c = pl ~= lp and pl.Character
-			if c and c:IsDescendantOf(workspace) then n += 1 end
+			if c and c:IsDescendantOf(workspace) then n += 1 H.vanishPre[pl] = true end
 		end
 		H.vanishNote(("void v2 başladı: %d oyuncu yüklüydü · hedef X=%d Y=%d Z=%d"):format(n, math.floor(vx), math.floor(y), math.floor(vz)))
 	end
@@ -3866,6 +3867,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.5", "2026-12-20", {
+		"Void v2 düzeldi: kayıp raporunda void öncesi de yüklü olmayan (uzaktaki) oyuncular artık sorun sayılmaz",
+		"Arkadaş paneli yenilendi: kartlar, durum noktası, oyun adı, süre, 'SENİN SUNUCUNDA' rozeti, açılış animasyonu",
+		"Düğmelere basma animasyonu (küçülüp geri yaylanır)",
+	}},
 	{"3.9.4", "2026-12-20", {
 		"KÖK HATA bulundu: akış isteği yanlış yerden çağrılıyordu (Workspace yerine Player:RequestStreamAroundAsync olmalıydı), bu yüzden akış yardımcısı hiç çalışmamıştı",
 		"Akıştan çıkan oyuncular artık 'şüpheli/hayalet' sayılmaz; ESP v2 ve ışınlanma, yüklü olmayan oyuncunun son konumunu kullanır",
@@ -6848,6 +6854,25 @@ H.safe("araclar", function()
 				end)
 			end)
 		end
+		function H.friendRows()
+			local out, now = {}, os.time()
+			for _, f in ipairs(F.list) do
+				local s = F.since[f.VisitorId]
+				local ig = ingame(f) and true or false
+				local where
+				if ig then where = tostring(gameName(f.PlaceId) or f.LastLocation or "oyunda") else where = tostring(f.LastLocation or "çevrimiçi") end
+				out[#out + 1] = {
+					name = tostring(f.DisplayName or f.UserName), user = tostring(f.UserName), where = where,
+					dur = s and (now - s.t) or 0, here = (f.GameId ~= nil and f.GameId == game.JobId), ig = ig, id = f.VisitorId,
+				}
+			end
+			return out
+		end
+		function H.friendSig()
+			local t = {}
+			for _, r in ipairs(H.friendRows()) do t[#t + 1] = ("%s|%s|%d|%s"):format(tostring(r.id), r.where, math.floor(r.dur / 60), tostring(r.here)) end
+			return tostring(F.err or "") .. table.concat(t, ";")
+		end
 		function H.friendText()
 			local L = {}
 			if F.err then L[#L + 1] = "Arkadaş listesi alınamadı: " .. F.err L[#L + 1] = "(Bu executor GetFriendsOnline'ı desteklemiyor olabilir)" L[#L + 1] = "" end
@@ -6876,10 +6901,192 @@ H.safe("araclar", function()
 			while alive do
 				pcall(H.friendsRefresh)
 				local txt = H.friendText()
-				for _, b in ipairs(H.friendBoxes) do if b.Parent then b.Text = txt end end
+				local sig = H.friendSig()
+				for _, b in ipairs(H.friendBoxes) do
+					if b.Parent then b.Text = b:GetAttribute("AMF") and sig or txt end
+				end
 				task.wait(5)
 			end
 		end)
+	end)
+
+	-- Arkadaş paneli arayüzü (kartlar, durum noktası, animasyon) + düğme basma animasyonu
+	H.safe("arkadasui", function()
+		local C_BG, C_ROW = Color3.fromRGB(20, 20, 26), Color3.fromRGB(34, 34, 43)
+		local GREEN, BLUE, GRAY = Color3.fromRGB(80, 220, 120), Color3.fromRGB(90, 160, 255), Color3.fromRGB(150, 150, 165)
+		local function lab(parent, txt, size, bold, col, pos, sz)
+			local l = Instance.new("TextLabel")
+			l.BackgroundTransparency = 1
+			l.Position, l.Size = pos, sz
+			l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+			l.TextSize = size
+			l.TextColor3 = col
+			l.TextXAlignment = Enum.TextXAlignment.Left
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.Text = txt
+			l.Parent = parent
+			return l
+		end
+		local function ago(s)
+			if s < 60 then return "az önce" end
+			if s < 3600 then return math.floor(s / 60) .. " dk" end
+			return math.floor(s / 3600) .. " sa " .. math.floor(s % 3600 / 60) .. " dk"
+		end
+		function H.friendView(parent, height, order)
+			local sf = Instance.new("ScrollingFrame")
+			sf.Size = UDim2.new(1, -4, 0, height or 320)
+			sf.LayoutOrder = order or 0
+			sf.BackgroundColor3 = C_BG
+			sf.BorderSizePixel = 0
+			sf.ScrollBarThickness = 4
+			sf.CanvasSize = UDim2.new()
+			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			sf.Parent = parent
+			corner(sf, 10)
+			local ll = Instance.new("UIListLayout")
+			ll.Padding = UDim.new(0, 5)
+			ll.SortOrder = Enum.SortOrder.LayoutOrder
+			ll.Parent = sf
+			local pd = Instance.new("UIPadding")
+			pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
+			pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 6), UDim.new(0, 8)
+			pd.Parent = sf
+			local sig = Instance.new("TextLabel") -- görünmez: metin değişince liste yenilenir
+			sig.Name = "_sig"
+			sig.Visible = false
+			sig.Size = UDim2.new()
+			sig.BackgroundTransparency = 1
+			sig.Text = ""
+			sig.LayoutOrder = -1
+			sig.Parent = sf
+			sig:SetAttribute("AMF", true)
+			local function rebuild()
+				for _, c in ipairs(sf:GetChildren()) do
+					if c.Name == "_AM_FR" then c:Destroy() end
+				end
+				local rows = H.friendRows and H.friendRows() or {}
+				local g = 0
+				for _, r in ipairs(rows) do if r.ig then g += 1 end end
+				local head = lab(sf, ("%d çevrimiçi · %d oyunda"):format(#rows, g), 13, true, Color3.new(1, 1, 1), UDim2.new(), UDim2.new(1, 0, 0, 22))
+				head.Name = "_AM_FR"
+				head.LayoutOrder = 0
+				if #rows == 0 then
+					local e = lab(sf, H.friends.err and "Liste alınamadı (executor desteklemiyor olabilir)" or "Şu an çevrimiçi arkadaş görünmüyor", 12, false, GRAY, UDim2.new(), UDim2.new(1, 0, 0, 40))
+					e.Name = "_AM_FR"
+					e.LayoutOrder = 1
+					e.TextWrapped = true
+				end
+				for i, r in ipairs(rows) do
+					local row = Instance.new("Frame")
+					row.Name = "_AM_FR"
+					row.LayoutOrder = i
+					row.Size = UDim2.new(1, 0, 0, 46)
+					row.BackgroundColor3 = C_ROW
+					row.BackgroundTransparency = UI.noanim and 0 or 1
+					row.BorderSizePixel = 0
+					row.Parent = sf
+					corner(row, 10)
+					local col = r.ig and GREEN or BLUE
+					local circ = Instance.new("Frame")
+					circ.Position = UDim2.fromOffset(8, 8)
+					circ.Size = UDim2.fromOffset(30, 30)
+					circ.BackgroundColor3 = col
+					circ.BorderSizePixel = 0
+					circ.Parent = row
+					corner(circ, 15)
+					local ini = "?"
+					pcall(function() ini = utf8.char(utf8.codepoint(r.name, 1)):upper() end)
+					local il = lab(circ, ini, 15, true, Color3.fromRGB(20, 20, 24), UDim2.new(), UDim2.fromScale(1, 1))
+					il.TextXAlignment = Enum.TextXAlignment.Center
+					local dot = Instance.new("Frame")
+					dot.Position = UDim2.fromOffset(28, 28)
+					dot.Size = UDim2.fromOffset(10, 10)
+					dot.BackgroundColor3 = col
+					dot.BorderSizePixel = 0
+					dot.Parent = row
+					corner(dot, 5)
+					local st = Instance.new("UIStroke")
+					st.Color = C_ROW
+					st.Thickness = 2
+					st.Parent = dot
+					if r.ig and not UI.noanim then
+						H.TW:Create(dot, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {BackgroundTransparency = 0.65}):Play()
+					end
+					lab(row, r.name .. "  @" .. r.user, 13, true, Color3.new(1, 1, 1), UDim2.fromOffset(48, 5), UDim2.new(1, r.here and -190 or -56, 0, 18))
+					lab(row, r.where .. "  ·  " .. ago(r.dur), 11, false, GRAY, UDim2.fromOffset(48, 24), UDim2.new(1, -56, 0, 16))
+					if r.here then
+						local b = lab(row, "SENİN SUNUCUNDA", 10, true, Color3.fromRGB(20, 20, 24), UDim2.new(1, -132, 0, 6), UDim2.fromOffset(124, 16))
+						b.TextXAlignment = Enum.TextXAlignment.Center
+						b.BackgroundTransparency = 0
+						b.BackgroundColor3 = GREEN
+						corner(b, 8)
+					end
+					if not UI.noanim then
+						task.delay(math.min(i, 12) * 0.035, function()
+							if row.Parent then H.TW:Create(row, TweenInfo.new(0.25), {BackgroundTransparency = 0}):Play() end
+						end)
+					end
+				end
+			end
+			bind(sig:GetPropertyChangedSignal("Text"), rebuild)
+			rebuild()
+			return sf, sig
+		end
+		function H.friendPanel()
+			local old = gui:FindFirstChild("_AM_Viewer")
+			if old then old:Destroy() end
+			local f = Instance.new("Frame")
+			f.Name = "_AM_Viewer"
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.Size = UDim2.fromOffset(380, 340)
+			f.ZIndex = 60
+			f.Active = true
+			f.Parent = gui
+			corner(f, 12)
+			paint(function() if f.Parent then f.BackgroundColor3 = COL.bg end end)
+			local ttl = lab(f, "Arkadaşlar", 14, true, Color3.new(1, 1, 1), UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22))
+			ttl.Active = true
+			makeDrag(ttl, f)
+			local sf, sig = H.friendView(f, 250, 0)
+			sf.Position = UDim2.fromOffset(10, 32)
+			sf.Size = UDim2.new(1, -20, 1, -80)
+			table.insert(H.friendBoxes, sig)
+			local function b(txt, x, cb)
+				local bb = Instance.new("TextButton")
+				bb.Position = UDim2.new(x, 10, 1, -40)
+				bb.Size = UDim2.new(0.5, -14, 0, 30)
+				bb.Font = Enum.Font.GothamBold
+				bb.TextSize = 13
+				bb.TextColor3 = Color3.new(1, 1, 1)
+				bb.Text = txt
+				bb.Parent = f
+				corner(bb, 8)
+				paint(function() if bb.Parent then bb.BackgroundColor3 = COL.tab end end)
+				bind(bb.Activated, cb)
+			end
+			b("Yenile", 0, function() if H.friendsRefresh then H.friendsRefresh(true) end end)
+			b("Kapat", 0.5, function() f:Destroy() end)
+		end
+		-- küçük "canlılık": düğmeye basınca hafifçe küçülüp geri yaylanır
+		function H.animateButtons(root)
+			local function wire(b)
+				if not b:IsA("TextButton") or b:FindFirstChild("_AM_PS") or b:FindFirstAncestor("_AM_Toasts") then return end
+				local sc = Instance.new("UIScale")
+				sc.Name = "_AM_PS"
+				sc.Parent = b
+				bind(b.InputBegan, function(i)
+					if not UI.noanim and isTap(i) then H.TW:Create(sc, TweenInfo.new(0.08), {Scale = 0.95}):Play() end
+				end)
+				bind(b.InputEnded, function(i)
+					if isTap(i) then H.TW:Create(sc, TweenInfo.new(0.16, Enum.EasingStyle.Back), {Scale = 1}):Play() end
+				end)
+			end
+			for _, d in ipairs(root:GetDescendants()) do pcall(wire, d) end
+			bind(root.DescendantAdded, function(d)
+				if d:IsA("TextButton") then task.defer(pcall, wire, d) end
+			end)
+		end
 	end)
 
 	-- Koruma Merkezi metni + ayrıntılı rapor
@@ -7054,6 +7261,10 @@ H.safe("araclar", function()
 					elseif parts > 1 and hidTr >= parts - 1 then
 						why = "oyuncunun kendisi görünmez (Transparency) — oyun/hile"
 					end
+					if why and H.vanishPre and not H.vanishPre[p] and (not ch or not inWs) then
+						details[#details + 1] = "   ~ " .. p.Name .. ": void öncesi de yüklü değildi (uzakta, normal)"
+						why = nil
+					end
 					if why then
 						bad[#bad + 1] = p.Name .. ": " .. why
 						local sn = H.seen and H.seen[p]
@@ -7090,6 +7301,7 @@ H.safe("araclar", function()
 				prev = inVoid
 				if H.tpDoneT and H.tpDoneT ~= lastTp then lastTp = H.tpDoneT trig = trig or "ışınlanma" end
 				if trig then
+					if not H.v2busy then H.vanishPre = nil end
 					H.calmAfter = math.max(H.calmAfter or 0, os.clock() + 15)
 					H.noHideUntil = os.clock() + 15
 					task.spawn(function()
@@ -7305,7 +7517,7 @@ H.safe("araclar", function()
 				{"btn", "Yenile", function() if H.friendsRefresh then H.friendsRefresh(true) end end},
 			}},
 			{title = "Etkin Arkadaşlar", w = 2, rows = {
-				{"report", "Arkadaş Listesi", function() return H.friendText and H.friendText() or "yok" end, H.friendBoxes},
+				{"report", "Arkadaş Listesi", function() return H.friendText and H.friendText() or "yok" end, H.friendBoxes, function(...) return H.friendView(...) end, function() H.friendPanel() end},
 			}},
 		}})
 		for _, pg in ipairs(H.TOOLS2) do
@@ -7346,7 +7558,11 @@ H.safe("araclar", function()
 					local b = btn(page, row[2] .. ": -", nil, row[2])
 					H.stats[#H.stats + 1] = {b, row[2], row[3]}
 				elseif k == "report" then
-					btn(page, "Büyük Aç: " .. tostring(row[2]), function() H.viewer(row[2], row[3]()) end, tostring(row[2]))
+					if row[6] then
+						btn(page, tostring(row[2]) .. ": Aç", function() row[6]() end, tostring(row[2]))
+					else
+						btn(page, "Büyük Aç: " .. tostring(row[2]), function() H.viewer(row[2], row[3]()) end, tostring(row[2]))
+					end
 				elseif k == "plist" then
 					local which = row[2]
 					local b = btn(page, H.selText(which), function(bb) bb.Text = H.selCycle(which) end, "hedef oyuncu sec")
@@ -8235,7 +8451,7 @@ H.m2ok, H.m2err = pcall(function()
 						bind(tb.FocusLost, function() row[4](tb.Text) end)
 						H.boxRef[#H.boxRef + 1] = function() tb.Text = tostring(row[3]()) end
 					elseif k == "report" then
-						local _, rl = H.makeView(body, 320, ri, row[3] and row[3]() or H.diagText or "")
+						local _, rl = (row[5] or H.makeView)(body, row[5] and 380 or 320, ri, row[3] and row[3]() or H.diagText or "")
 						local boxes = row[4] or H.diagBoxes
 						boxes[#boxes + 1] = rl
 					elseif k == "graph" then
@@ -8548,6 +8764,7 @@ for k in pairs(curSec) do curSec[k] = nil end -- eklenti düğmeleri son bölüm
 if H.startPlugins then H.startPlugins() end
 filter()
 if H.rgbApply then pcall(H.rgbApply) end
+if H.animateButtons then pcall(H.animateButtons, gui) end
 task.delay(6, function()
 	if H.diagRun then
 		pcall(H.diagRun, true)
