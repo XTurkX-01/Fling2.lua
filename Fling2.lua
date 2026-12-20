@@ -66,6 +66,9 @@ local CFG = {
 	tpTries   = 3,    -- doğrulamalı ışınlanma: deneme sayısı
 	tpTimeout = 6,    -- doğrulamalı ışınlanma: zaman aşımı (sn)
 	v2Flat    = 1,    -- Void v2: 1 = olduğun yerin altına git (oyuncular yüklü kalır), 0 = eski (0,y,0)
+	vflySpeed = 80,   -- Vehicle Fly hızı
+	vspinPow  = 5000, -- Araç spin gücü (en çok 50000)
+	vantiR    = 120,  -- Araç Anti (yerel) yarıçapı
 	v2Depth   = 500,  -- Void v2: en fazla bu kadar aşağı (akış yarıçapına göre kısalır)
 	tpSearch  = 45,   -- yüklü olmayan hedefi haritada arama süresi (sn)
 	espMax    = 0,    -- ESP en fazla bu mesafede (0 = sınırsız)
@@ -85,6 +88,7 @@ local FLAGS = {
 	"anticarmax", "esp", "avatarwatch", "clock",
 	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
 	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "friendon", "saveall", "reattach",
+	"vfly", "vnoclip", "vspin", "vaim", "vhold", "vmulti", "vanti", "friendbell",
 }
 local ANTI = {
 	"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
@@ -100,7 +104,7 @@ S.quickbar, S.toast, S.counterbtn = true, true, true
 S.v2btn, S.hud = true, true
 S.avatarwatch, S.clock = true, true
 S.kwalert, S.friendnote, S.targetlog, S.susalert = true, true, true, true
-S.streamassist, S.esyahide, S.friendon = true, true, true
+S.streamassist, S.esyahide, S.friendon, S.friendbell = true, true, true, true
 
 local flyUp, blocked = 0, 0
 local lastSafe, prevCF
@@ -151,7 +155,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.5"
+H.VER = "3.9.6"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -1344,7 +1348,7 @@ function H.voidV2()
 		if workspace.StreamingEnabled then
 			local rad = 1024
 			pcall(function() rad = workspace.StreamingTargetRadius end)
-			depth = math.max(120, math.min(depth, math.floor(math.min(rad, 1024) * 0.45)))
+			depth = math.max(30, math.min(depth, math.floor(math.min(rad, 1024) * 0.3)))
 		end
 		vx, vz = voidOrigin.Position.X, voidOrigin.Position.Z
 		y = math.max(voidOrigin.Position.Y - depth, ok and -900 or (oldHeight + 60))
@@ -3867,6 +3871,14 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.6", "2026-12-20", {
+		"Void v2: akış yarıçapı küçükse çok daha az derine iner; yarıçap dışındaki oyuncular kayıp raporunda 'uzakta, normal' sayılır (mesafe yazılır)",
+		"Arkadaşlar: profil resmi, görünen ad + altında @kullanıcı adı, daha sık yenileme, kaydırma düzeltildi, aynı sunucudakiler her zaman 'oyunda'",
+		"Takip (Target): arkadaşı TAKİP ET'e al; çevrimiçi/oyuna girdi/sunucuna girdi olunca zil çalar (Takip Zili)",
+		"Kaydedilenler: Çoklu Kayıt - 40 oyuncuya kadar seçilen kişilerin sohbeti kaydedilir",
+		"Yeni 'Vehicle' sekmesi: Vehicle Fly, Araç Noclip, Araç Spin (max 50000), Bakış Yönü, Düşmesin, Çoklu Araç, Araç Anti (yerel)",
+		"Görünüm: degrade arka plan, hareketli kenar ışığı, yaylı açılış animasyonu, Menü 2 alt sekmeleri gruplandı ve seçilen sekmeye kayıyor",
+	}},
 	{"3.9.5", "2026-12-20", {
 		"Void v2 düzeldi: kayıp raporunda void öncesi de yüklü olmayan (uzaktaki) oyuncular artık sorun sayılmaz",
 		"Arkadaş paneli yenilendi: kartlar, durum noktası, oyun adı, süre, 'SENİN SUNUCUNDA' rozeti, açılış animasyonu",
@@ -4369,8 +4381,8 @@ H.safe("anim", function()
 			sc.Name = "_AM_SC"
 			sc.Parent = f
 		end
-		sc.Scale = 0.9
-		H.TW:Create(sc, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Scale = 1}):Play()
+		sc.Scale = 0.8
+		H.TW:Create(sc, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
 	end
 end)
 
@@ -4670,6 +4682,14 @@ H.INFO2 = {
 	streamassist = {"Akış Yardımcısı", "Kaybolan oyuncuları son konumdan yeniden yükle"},
 	friendon = {"Arkadaş Bildirimi", "Arkadaşın çevrimiçi olunca veya oyuna girince haber ver"},
 	saveall = {"Tüm Sohbeti Kaydet", "Sohbetteki bütün mesajları Kaydedilenler'e yaz"},
+	vfly = {"Vehicle Fly", "Aracı (içinde ya da dışında) uçurarak kontrol et"},
+	vnoclip = {"Araç Noclip", "Sürdüğün araç duvarlardan geçsin"},
+	vspin = {"Araç Spin", "Aracı döndür (yakında oyuncu varsa durur)"},
+	vaim = {"Araç Bakış Yönü", "Araç baktığın yöne baksın"},
+	vhold = {"Araç Düşmesin", "Araç havada aşağı düşmesin"},
+	vmulti = {"Çoklu Araç", "Sürdüğün birden fazla aracı birlikte kontrol et"},
+	vanti = {"Araç Anti (yerel)", "Yakındaki gemi/arabaların içinden sadece sen geçersin"},
+	friendbell = {"Takip Zili", "Takip ettiğin arkadaş aktif olunca zil çal"},
 	reattach = {"Kayıp Karakteri Bağla (deneysel)", "Void sonrası workspace dışı karakterleri geri bağlamayı dene"},
 	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
 	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
@@ -6814,10 +6834,11 @@ H.safe("araclar", function()
 			end
 			return n or nil
 		end
+		function H.friendGame(f) return gameName(f.PlaceId) end
 		local function ingame(f) return f.LocationType == 4 or f.LocationType == 1 or (f.PlaceId and f.PlaceId ~= 0) end
 		function H.friendsRefresh(force)
 			if F.busy then return end
-			if not force and os.clock() - F.t < 25 then return end
+			if not force and os.clock() - F.t < 12 then return end
 			F.busy = true
 			task.spawn(function()
 				local ok, res = pcall(function() return lp:GetFriendsOnline(200) end)
@@ -6836,6 +6857,10 @@ H.safe("araclar", function()
 					local s = F.since[id]
 					if not s or s.key ~= key then F.since[id] = {key = key, t = now} end
 					gameName(f.PlaceId)
+					if F.prev then
+						if F.prev[id] == nil then pcall(H.followEvent, f, "online")
+						elseif F.prev[id] ~= key and ingame(f) then pcall(H.followEvent, f, "game") end
+					end
 					if F.prev and S.friendon then
 						if F.prev[id] == nil then
 							toast("Arkadaş çevrimiçi: " .. tostring(f.DisplayName or f.UserName))
@@ -6858,20 +6883,20 @@ H.safe("araclar", function()
 			local out, now = {}, os.time()
 			for _, f in ipairs(F.list) do
 				local s = F.since[f.VisitorId]
-				local ig = ingame(f) and true or false
+				local ig = (ingame(f) or Players:GetPlayerByUserId(f.VisitorId) ~= nil) and true or false
 				local where
 				if ig then where = tostring(gameName(f.PlaceId) or f.LastLocation or "oyunda") else where = tostring(f.LastLocation or "çevrimiçi") end
 				out[#out + 1] = {
 					name = tostring(f.DisplayName or f.UserName), user = tostring(f.UserName), where = where,
-					dur = s and (now - s.t) or 0, here = (f.GameId ~= nil and f.GameId == game.JobId), ig = ig, id = f.VisitorId,
+					dur = s and (now - s.t) or 0, here = ((f.GameId ~= nil and f.GameId == game.JobId) or Players:GetPlayerByUserId(f.VisitorId) ~= nil), ig = ig, id = f.VisitorId,
 				}
 			end
 			return out
 		end
 		function H.friendSig()
 			local t = {}
-			for _, r in ipairs(H.friendRows()) do t[#t + 1] = ("%s|%s|%d|%s"):format(tostring(r.id), r.where, math.floor(r.dur / 60), tostring(r.here)) end
-			return tostring(F.err or "") .. table.concat(t, ";")
+			for _, r in ipairs(H.friendRows()) do t[#t + 1] = ("%s|%s|%d|%s|%s"):format(tostring(r.id), r.where, math.floor(r.dur / 60), tostring(r.here), tostring(H.followed and H.followed[r.id] ~= nil)) end
+			return math.floor((os.clock() - F.t) / 15) .. tostring(F.err or "") .. table.concat(t, ";")
 		end
 		function H.friendText()
 			local L = {}
@@ -6933,14 +6958,18 @@ H.safe("araclar", function()
 			return math.floor(s / 3600) .. " sa " .. math.floor(s % 3600 / 60) .. " dk"
 		end
 		function H.friendView(parent, height, order)
+			local maxH = math.max(170, gui.AbsoluteSize.Y - 190)
 			local sf = Instance.new("ScrollingFrame")
-			sf.Size = UDim2.new(1, -4, 0, height or 320)
+			sf.Size = UDim2.new(1, -4, 0, math.min(height or 320, maxH))
 			sf.LayoutOrder = order or 0
 			sf.BackgroundColor3 = C_BG
 			sf.BorderSizePixel = 0
-			sf.ScrollBarThickness = 4
+			sf.ScrollBarThickness = 5
 			sf.CanvasSize = UDim2.new()
 			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			sf.ScrollingDirection = Enum.ScrollingDirection.Y
+			sf.ElasticBehavior = Enum.ElasticBehavior.Never
+			sf.Active = true
 			sf.Parent = parent
 			corner(sf, 10)
 			local ll = Instance.new("UIListLayout")
@@ -6948,7 +6977,7 @@ H.safe("araclar", function()
 			ll.SortOrder = Enum.SortOrder.LayoutOrder
 			ll.Parent = sf
 			local pd = Instance.new("UIPadding")
-			pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
+			pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 6), UDim.new(0, 10)
 			pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 6), UDim.new(0, 8)
 			pd.Parent = sf
 			local sig = Instance.new("TextLabel") -- görünmez: metin değişince liste yenilenir
@@ -6960,14 +6989,19 @@ H.safe("araclar", function()
 			sig.LayoutOrder = -1
 			sig.Parent = sf
 			sig:SetAttribute("AMF", true)
+			local first = true
 			local function rebuild()
+				local keep = sf.CanvasPosition
 				for _, c in ipairs(sf:GetChildren()) do
 					if c.Name == "_AM_FR" then c:Destroy() end
 				end
 				local rows = H.friendRows and H.friendRows() or {}
 				local g = 0
 				for _, r in ipairs(rows) do if r.ig then g += 1 end end
-				local head = lab(sf, ("%d çevrimiçi · %d oyunda"):format(#rows, g), 13, true, Color3.new(1, 1, 1), UDim2.new(), UDim2.new(1, 0, 0, 22))
+				local age = math.max(0, math.floor(os.clock() - (H.friends.t or 0)))
+				local hd = ("%d çevrimiçi · %d oyunda · takipte %d · güncelleme %s"):format(#rows, g, H.followCount and H.followCount() or 0, age > 600 and "?" or (age .. " sn önce"))
+				if H.friends.err then hd = "Liste alınamadı: " .. tostring(H.friends.err):sub(1, 60) end
+				local head = lab(sf, hd, 12, true, Color3.new(1, 1, 1), UDim2.new(), UDim2.new(1, 0, 0, 22))
 				head.Name = "_AM_FR"
 				head.LayoutOrder = 0
 				if #rows == 0 then
@@ -6977,34 +7011,38 @@ H.safe("araclar", function()
 					e.TextWrapped = true
 				end
 				for i, r in ipairs(rows) do
+					local fol = H.followed and H.followed[r.id] ~= nil
 					local row = Instance.new("Frame")
 					row.Name = "_AM_FR"
 					row.LayoutOrder = i
-					row.Size = UDim2.new(1, 0, 0, 46)
+					row.Size = UDim2.new(1, 0, 0, 64)
 					row.BackgroundColor3 = C_ROW
-					row.BackgroundTransparency = UI.noanim and 0 or 1
+					row.BackgroundTransparency = (UI.noanim or not first) and 0 or 1
 					row.BorderSizePixel = 0
 					row.Parent = sf
 					corner(row, 10)
+					if fol then
+						local st0 = Instance.new("UIStroke")
+						st0.Color = Color3.fromRGB(255, 200, 60)
+						st0.Thickness = 1.2
+						st0.Parent = row
+					end
 					local col = r.ig and GREEN or BLUE
-					local circ = Instance.new("Frame")
-					circ.Position = UDim2.fromOffset(8, 8)
-					circ.Size = UDim2.fromOffset(30, 30)
-					circ.BackgroundColor3 = col
-					circ.BorderSizePixel = 0
-					circ.Parent = row
-					corner(circ, 15)
-					local ini = "?"
-					pcall(function() ini = utf8.char(utf8.codepoint(r.name, 1)):upper() end)
-					local il = lab(circ, ini, 15, true, Color3.fromRGB(20, 20, 24), UDim2.new(), UDim2.fromScale(1, 1))
-					il.TextXAlignment = Enum.TextXAlignment.Center
+					local av = Instance.new("ImageLabel")
+					av.Position = UDim2.fromOffset(8, 9)
+					av.Size = UDim2.fromOffset(46, 46)
+					av.BackgroundColor3 = col
+					av.BorderSizePixel = 0
+					av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(r.id) .. "&w=150&h=150"
+					av.Parent = row
+					corner(av, 23)
 					local dot = Instance.new("Frame")
-					dot.Position = UDim2.fromOffset(28, 28)
-					dot.Size = UDim2.fromOffset(10, 10)
+					dot.Position = UDim2.fromOffset(40, 41)
+					dot.Size = UDim2.fromOffset(12, 12)
 					dot.BackgroundColor3 = col
 					dot.BorderSizePixel = 0
 					dot.Parent = row
-					corner(dot, 5)
+					corner(dot, 6)
 					local st = Instance.new("UIStroke")
 					st.Color = C_ROW
 					st.Thickness = 2
@@ -7012,21 +7050,43 @@ H.safe("araclar", function()
 					if r.ig and not UI.noanim then
 						H.TW:Create(dot, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {BackgroundTransparency = 0.65}):Play()
 					end
-					lab(row, r.name .. "  @" .. r.user, 13, true, Color3.new(1, 1, 1), UDim2.fromOffset(48, 5), UDim2.new(1, r.here and -190 or -56, 0, 18))
-					lab(row, r.where .. "  ·  " .. ago(r.dur), 11, false, GRAY, UDim2.fromOffset(48, 24), UDim2.new(1, -56, 0, 16))
+					lab(row, r.name, 14, true, Color3.new(1, 1, 1), UDim2.fromOffset(64, 6), UDim2.new(1, -150, 0, 18))
+					lab(row, "@" .. r.user, 11, false, Color3.fromRGB(190, 190, 205), UDim2.fromOffset(64, 24), UDim2.new(1, -150, 0, 14))
+					lab(row, r.where .. "  ·  " .. ago(r.dur), 11, false, GRAY, UDim2.fromOffset(64, 40), UDim2.new(1, -72, 0, 16))
+					local fb = Instance.new("TextButton")
+					fb.AnchorPoint = Vector2.new(1, 0)
+					fb.Position = UDim2.new(1, -8, 0, 6)
+					fb.Size = UDim2.fromOffset(76, 22)
+					fb.Font = Enum.Font.GothamBold
+					fb.TextSize = 10
+					fb.AutoButtonColor = false
+					fb.Text = fol and "TAKİPTE" or "TAKİP ET"
+					fb.TextColor3 = fol and Color3.fromRGB(20, 20, 24) or Color3.new(1, 1, 1)
+					fb.BackgroundColor3 = fol and Color3.fromRGB(255, 200, 60) or Color3.fromRGB(60, 60, 75)
+					fb.Parent = row
+					corner(fb, 8)
+					bind(fb.Activated, function()
+						if H.followToggle then H.followToggle(r.id, r.name) end
+						rebuild()
+					end)
 					if r.here then
-						local b = lab(row, "SENİN SUNUCUNDA", 10, true, Color3.fromRGB(20, 20, 24), UDim2.new(1, -132, 0, 6), UDim2.fromOffset(124, 16))
+						local b = lab(row, "SENİN SUNUCUNDA", 9, true, Color3.fromRGB(20, 20, 24), UDim2.new(1, -124, 0, 30), UDim2.fromOffset(116, 14))
 						b.TextXAlignment = Enum.TextXAlignment.Center
 						b.BackgroundTransparency = 0
 						b.BackgroundColor3 = GREEN
-						corner(b, 8)
+						corner(b, 7)
 					end
-					if not UI.noanim then
+					if first and not UI.noanim then
 						task.delay(math.min(i, 12) * 0.035, function()
 							if row.Parent then H.TW:Create(row, TweenInfo.new(0.25), {BackgroundTransparency = 0}):Play() end
 						end)
 					end
 				end
+				first = false
+				task.defer(function()
+					task.wait()
+					if sf.Parent then sf.CanvasPosition = keep end
+				end)
 			end
 			bind(sig:GetPropertyChangedSignal("Text"), rebuild)
 			rebuild()
@@ -7260,6 +7320,16 @@ H.safe("araclar", function()
 						if H.dev then H.dev.heavy[p] = nil end
 					elseif parts > 1 and hidTr >= parts - 1 then
 						why = "oyuncunun kendisi görünmez (Transparency) — oyun/hile"
+					end
+					if why and streaming and (not ch or not inWs) then
+						local rad0 = 128
+						pcall(function() rad0 = workspace.StreamingTargetRadius end)
+						local me0 = root()
+						local pp = (pr and pr.Position) or (H.seen and H.seen[p] and H.seen[p].pos)
+						if pp and me0 and (pp - me0.Position).Magnitude > rad0 + 6 then
+							details[#details + 1] = ("   ~ %s: %d stud uzakta (akış yarıçapı %d dışında, normal)"):format(p.Name, math.floor((pp - me0.Position).Magnitude), rad0)
+							why = nil
+						end
 					end
 					if why and H.vanishPre and not H.vanishPre[p] and (not ch or not inWs) then
 						details[#details + 1] = "   ~ " .. p.Name .. ": void öncesi de yüklü değildi (uzakta, normal)"
@@ -7536,6 +7606,532 @@ H.safe("araclar", function()
 		end
 	end)
 
+	-- v3.9.6: takip (zil), çoklu sohbet kaydı, araç özellikleri, görünüm
+	H.safe("v396", function()
+		local SS = game:GetService("SoundService")
+		local WHITE, GRAY, DARK = Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165), Color3.fromRGB(20, 20, 24)
+		local GOLD = Color3.fromRGB(255, 200, 60)
+
+		------------------------------------------------------------
+		-- Takip (Target): arkadaş aktif olunca zil
+		------------------------------------------------------------
+		local FFILE, FATTR = "AdminMenu_rip_takip.json", "AM_Takip"
+		H.followed = {}
+		do
+			local d = H.read(FFILE, FATTR)
+			if d and type(d.ids) == "table" then
+				for k, v in pairs(d.ids) do
+					local id = tonumber(k)
+					if id then H.followed[id] = tostring(v) end
+				end
+			end
+		end
+		local function saveFollow()
+			local ids = {}
+			for id, n in pairs(H.followed) do ids[tostring(id)] = n end
+			H.write(FFILE, FATTR, {ids = ids})
+		end
+		function H.bell()
+			pcall(function()
+				for i, sp in ipairs({1.25, 1.65, 2.1}) do
+					task.delay((i - 1) * 0.17, function()
+						local s = Instance.new("Sound")
+						s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+						s.Volume = 0.9
+						s.PlaybackSpeed = sp
+						s.Parent = SS
+						s:Play()
+						task.delay(2, function() s:Destroy() end)
+					end)
+				end
+			end)
+		end
+		function H.followCount()
+			local n = 0
+			for _ in pairs(H.followed) do n += 1 end
+			return n
+		end
+		function H.followToggle(id, name)
+			if H.followed[id] then
+				H.followed[id] = nil
+				toast("Takip bırakıldı: " .. tostring(name))
+			else
+				H.followed[id] = tostring(name)
+				toast("Takibe alındı: " .. tostring(name))
+			end
+			saveFollow()
+		end
+		function H.followEvent(f, kind)
+			local nm = H.followed[f.VisitorId]
+			if not nm or not S.friendbell then return end
+			H.bell()
+			if kind == "online" then
+				toast("SEVDİĞİN AKTİF: " .. nm .. " çevrimiçi oldu")
+			else
+				toast(("SEVDİĞİN AKTİF: %s oyuna girdi (%s)"):format(nm, tostring(H.friendGame and H.friendGame(f) or f.LastLocation or "?")))
+			end
+		end
+		bind(Players.PlayerAdded, function(p)
+			if H.followed[p.UserId] and S.friendbell then
+				H.bell()
+				toast("SEVDİĞİN SUNUCUNA GİRDİ: " .. H.followed[p.UserId])
+			end
+		end)
+
+		------------------------------------------------------------
+		-- Çoklu sohbet kaydı (izleme listesi)
+		------------------------------------------------------------
+		local WFILE, WATTR, WMAX = "AdminMenu_rip_izle.json", "AM_Izle", 40
+		H.watch = {}
+		do
+			local d = H.read(WFILE, WATTR)
+			if d and type(d.ids) == "table" then
+				for k, v in pairs(d.ids) do
+					local id = tonumber(k)
+					if id then H.watch[id] = tostring(v) end
+				end
+			end
+		end
+		function H.watchCount()
+			local n = 0
+			for _ in pairs(H.watch) do n += 1 end
+			return n
+		end
+		local wTok = 0
+		local function watchSave()
+			wTok += 1
+			local my = wTok
+			task.delay(1.5, function()
+				if my ~= wTok then return end
+				local ids = {}
+				for id, n in pairs(H.watch) do ids[tostring(id)] = n end
+				H.write(WFILE, WATTR, {ids = ids})
+			end)
+		end
+		function H.watchSet(p, on)
+			if on then
+				if not H.watch[p.UserId] and H.watchCount() >= WMAX then toast("En fazla " .. WMAX .. " oyuncu izlenir") return false end
+				H.watch[p.UserId] = p.Name
+			else
+				H.watch[p.UserId] = nil
+			end
+			watchSave()
+			return true
+		end
+		function H.watchAll()
+			local n = 0
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp and not H.watch[p.UserId] then
+					if H.watchSet(p, true) then n += 1 else break end
+				end
+			end
+			toast(n .. " oyuncu izlemeye eklendi (toplam " .. H.watchCount() .. ")")
+		end
+		function H.watchClear()
+			H.watch = {}
+			watchSave()
+			toast("İzleme listesi temizlendi")
+		end
+		do
+			local oc = H.onChat
+			H.onChat = function(name, text, uid)
+				if uid ~= lp.UserId and H.watch[uid] and H.keep then pcall(H.keep, name, text, "izleme", uid) end
+				if oc then return oc(name, text, uid) end
+			end
+		end
+		function H.watchPanel()
+			local old = gui:FindFirstChild("_AM_Viewer")
+			if old then old:Destroy() end
+			local f = Instance.new("Frame")
+			f.Name = "_AM_Viewer"
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.Size = UDim2.fromOffset(380, math.min(420, math.max(260, gui.AbsoluteSize.Y - 40)))
+			f.ZIndex = 60
+			f.Active = true
+			f.Parent = gui
+			corner(f, 12)
+			paint(function() if f.Parent then f.BackgroundColor3 = COL.bg end end)
+			local ttl = Instance.new("TextLabel")
+			ttl.BackgroundTransparency = 1
+			ttl.Position, ttl.Size = UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22)
+			ttl.Font, ttl.TextSize, ttl.TextColor3 = Enum.Font.GothamBold, 14, WHITE
+			ttl.TextXAlignment = Enum.TextXAlignment.Left
+			ttl.Active = true
+			ttl.Parent = f
+			makeDrag(ttl, f)
+			local sf = Instance.new("ScrollingFrame")
+			sf.Position, sf.Size = UDim2.fromOffset(10, 32), UDim2.new(1, -20, 1, -82)
+			sf.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+			sf.BorderSizePixel = 0
+			sf.ScrollBarThickness = 4
+			sf.CanvasSize = UDim2.new()
+			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			sf.ScrollingDirection = Enum.ScrollingDirection.Y
+			sf.Parent = f
+			corner(sf, 10)
+			local ll = Instance.new("UIListLayout")
+			ll.Padding = UDim.new(0, 4)
+			ll.SortOrder = Enum.SortOrder.LayoutOrder
+			ll.Parent = sf
+			local pd = Instance.new("UIPadding")
+			pd.PaddingTop, pd.PaddingBottom, pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 5), UDim.new(0, 5), UDim.new(0, 5), UDim.new(0, 8)
+			pd.Parent = sf
+			local function rebuild()
+				local keep = sf.CanvasPosition
+				for _, c in ipairs(sf:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+				ttl.Text = ("Sohbeti kaydedilecek oyuncular: %d/%d"):format(H.watchCount(), WMAX)
+				local list = {}
+				for _, p in ipairs(Players:GetPlayers()) do if p ~= lp then list[#list + 1] = p end end
+				table.sort(list, function(a, b)
+					local wa, wb = H.watch[a.UserId] and 0 or 1, H.watch[b.UserId] and 0 or 1
+					if wa ~= wb then return wa < wb end
+					return a.Name:lower() < b.Name:lower()
+				end)
+				for i, p in ipairs(list) do
+					local row = Instance.new("Frame")
+					row.LayoutOrder = i
+					row.Size = UDim2.new(1, 0, 0, 38)
+					row.BackgroundColor3 = Color3.fromRGB(34, 34, 43)
+					row.BorderSizePixel = 0
+					row.Parent = sf
+					corner(row, 8)
+					local l = Instance.new("TextLabel")
+					l.BackgroundTransparency = 1
+					l.Position, l.Size = UDim2.fromOffset(10, 0), UDim2.new(1, -110, 1, 0)
+					l.Font, l.TextSize, l.TextColor3 = Enum.Font.GothamMedium, 12, WHITE
+					l.TextXAlignment = Enum.TextXAlignment.Left
+					l.TextTruncate = Enum.TextTruncate.AtEnd
+					l.Text = p.DisplayName .. "  @" .. p.Name
+					l.Parent = row
+					local b = Instance.new("TextButton")
+					b.AnchorPoint = Vector2.new(1, 0.5)
+					b.Position, b.Size = UDim2.new(1, -6, 0.5, 0), UDim2.fromOffset(92, 26)
+					b.Font, b.TextSize = Enum.Font.GothamBold, 11
+					local on = H.watch[p.UserId] ~= nil
+					b.Text = on and "KAYITTA" or "KAYDET"
+					b.TextColor3 = on and DARK or WHITE
+					b.BackgroundColor3 = on and Color3.fromRGB(80, 220, 120) or Color3.fromRGB(55, 55, 68)
+					b.AutoButtonColor = false
+					b.Parent = row
+					corner(b, 8)
+					bind(b.Activated, function()
+						H.watchSet(p, H.watch[p.UserId] == nil)
+						rebuild()
+					end)
+				end
+				if #list == 0 then
+					local e = Instance.new("Frame")
+					e.Size = UDim2.new(1, 0, 0, 30)
+					e.BackgroundTransparency = 1
+					e.Parent = sf
+					local t = Instance.new("TextLabel")
+					t.BackgroundTransparency = 1
+					t.Size = UDim2.fromScale(1, 1)
+					t.Font, t.TextSize, t.TextColor3, t.Text = Enum.Font.Gotham, 12, GRAY, "Sunucuda başka oyuncu yok"
+					t.Parent = e
+				end
+				task.defer(function() task.wait() if sf.Parent then sf.CanvasPosition = keep end end)
+			end
+			local function b(txt, x, w, cb)
+				local bb = Instance.new("TextButton")
+				bb.Position, bb.Size = UDim2.new(x, 10, 1, -40), UDim2.new(w, -14, 0, 30)
+				bb.Font, bb.TextSize, bb.TextColor3, bb.Text = Enum.Font.GothamBold, 12, WHITE, txt
+				bb.Parent = f
+				corner(bb, 8)
+				paint(function() if bb.Parent then bb.BackgroundColor3 = COL.tab end end)
+				bind(bb.Activated, cb)
+			end
+			b("Hepsini Ekle", 0, 0.34, function() H.watchAll() rebuild() end)
+			b("Temizle", 0.34, 0.33, function() H.watchClear() rebuild() end)
+			b("Kapat", 0.67, 0.33, function() f:Destroy() end)
+			rebuild()
+			task.spawn(function()
+				while f.Parent and alive do
+					task.wait(4)
+					if f.Parent then pcall(rebuild) end
+				end
+			end)
+			bind(Players.PlayerRemoving, function() task.delay(0.3, function() if f.Parent then pcall(rebuild) end end) end)
+		end
+
+		------------------------------------------------------------
+		-- Araçlar: Vehicle Fly, noclip, spin, bakış yönü, düşmeme, çoklu araç, yerel araç anti
+		------------------------------------------------------------
+		local V = {list = {}, orig = {}, anti = {}, seats = {}, parts = {}, nAnti = 0}
+		H.veh = V
+		local function modelOf(seat)
+			local m = seat:FindFirstAncestorOfClass("Model")
+			if not m then return seat end
+			while m.Parent and m.Parent:IsA("Model") do m = m.Parent end
+			return m
+		end
+		local function remember(seat)
+			if not (seat:IsA("VehicleSeat") or seat:IsA("Seat")) then return end
+			local root0 = seat.AssemblyRootPart
+			if not root0 or root0.Anchored then return end
+			local m = modelOf(seat)
+			if lp.Character and m == lp.Character then return end
+			for i, e in ipairs(V.list) do
+				if e.model == m then
+					e.seat = seat
+					if i ~= #V.list then table.remove(V.list, i) V.list[#V.list + 1] = e end
+					return
+				end
+			end
+			V.list[#V.list + 1] = {seat = seat, model = m}
+			if #V.list > 6 then table.remove(V.list, 1) end
+		end
+		local function active()
+			for i = #V.list, 1, -1 do
+				local e = V.list[i]
+				if not e.seat.Parent or not e.seat:IsDescendantOf(workspace) then table.remove(V.list, i) end
+			end
+			if #V.list == 0 then return V.list end
+			if S.vmulti then return V.list end
+			return {V.list[#V.list]}
+		end
+		local function isMine(model)
+			for _, e in ipairs(V.list) do if e.model == model then return true end end
+			return false
+		end
+		function H.vehClear() V.list = {} toast("Araç listesi temizlendi") end
+		function H.vehCount() return #V.list end
+
+		local rpv = RaycastParams.new()
+		rpv.FilterType = Enum.RaycastFilterType.Exclude
+		local cur = Vector3.zero
+		local function step(dt)
+			local h = hum()
+			if h and h.SeatPart then remember(h.SeatPart) end
+			if not (S.vfly or S.vhold or S.vspin) then cur = Vector3.zero return end
+			local cam = workspace.CurrentCamera
+			local act = active()
+			if #act == 0 or not cam then return end
+			local look = cam.CFrame.LookVector
+			local md = h and h.MoveDirection or Vector3.zero
+			local up = flyUp
+			if not UIS:GetFocusedTextBox() then
+				if UIS:IsKeyDown(Enum.KeyCode.E) then up = 1 elseif UIS:IsKeyDown(Enum.KeyCode.Q) then up = -1 end
+			end
+			local spd = CFG.vflySpeed
+			local tv = md * spd + Vector3.new(0, up * spd, 0)
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if md.Magnitude > 0 and flat.Magnitude > 0.01 then tv += Vector3.new(0, look.Y * md:Dot(flat.Unit) * spd, 0) end
+			cur = cur:Lerp(tv, 1 - math.exp(-dt * 9))
+			local myPos = root() and root().Position
+			for _, e in ipairs(act) do
+				local root0 = e.seat.AssemblyRootPart
+				if root0 and not root0.Anchored then
+					if S.vfly then
+						root0.AssemblyLinearVelocity = cur
+						if not S.vspin then root0.AssemblyAngularVelocity = Vector3.zero end
+						if S.vaim then
+							local sc = e.seat.CFrame
+							local target = CFrame.lookAt(sc.Position, sc.Position + look)
+							local rel = sc:ToObjectSpace(root0.CFrame)
+							root0.CFrame = sc:Lerp(target, math.min(1, dt * 12)) * rel
+						end
+					elseif S.vhold then
+						local v = root0.AssemblyLinearVelocity
+						if v.Y < -3 then
+							rpv.FilterDescendantsInstances = {e.model, lp.Character}
+							if not workspace:Raycast(root0.Position, Vector3.new(0, -14, 0), rpv) then
+								root0.AssemblyLinearVelocity = Vector3.new(v.X, -3, v.Z)
+							end
+						end
+					end
+					if S.vspin then
+						-- güvenlik: yakında başka oyuncu varsa dönme durur
+						local near = false
+						for _, p in ipairs(Players:GetPlayers()) do
+							local pr = p ~= lp and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+							if pr and (pr.Position - root0.Position).Magnitude < 40 then near = true break end
+						end
+						V.spinPaused = near
+						if not near then
+							root0.AssemblyAngularVelocity = Vector3.new(0, math.clamp(CFG.vspinPow, 0, 50000), 0)
+						end
+					end
+				end
+			end
+		end
+		local bad = 0
+		bind(RS.Heartbeat, function(dt)
+			if not alive or (V.off and os.clock() < V.off) then return end
+			local ok, err = pcall(step, dt)
+			if not ok then
+				bad += 1
+				V.err = tostring(err)
+				if bad >= 5 then bad = 0 V.off = os.clock() + 10 toast("Araç modülü hata verdi, 10 sn durdu") end
+			else
+				bad = 0
+			end
+		end)
+
+		-- araç noclip (yalnızca sürdüğün araçlar)
+		local pt = 0
+		bind(RS.Stepped, function()
+			if S.vnoclip then
+				local now = os.clock()
+				for _, e in ipairs(active()) do
+					local list = V.parts[e.model]
+					if not list or now - pt > 1.5 then
+						list = {}
+						for _, d in ipairs(e.model:GetDescendants()) do if d:IsA("BasePart") then list[#list + 1] = d end end
+						V.parts[e.model] = list
+					end
+					for _, p in ipairs(list) do
+						if p.CanCollide then V.orig[p] = true p.CanCollide = false end
+					end
+				end
+				if now - pt > 1.5 then pt = now end
+			elseif next(V.orig) then
+				for p in pairs(V.orig) do if p.Parent then p.CanCollide = true end end
+				V.orig = {}
+			end
+		end)
+
+		-- yerel araç anti: yakındaki başkalarının araç/gemileri sadece sende içinden geçilir olur
+		task.spawn(function()
+			for i, d in ipairs(workspace:GetDescendants()) do
+				if d:IsA("VehicleSeat") then V.seats[d] = true end
+				if i % 4000 == 0 then task.wait() end
+			end
+		end)
+		bind(workspace.DescendantAdded, function(d) if d:IsA("VehicleSeat") then V.seats[d] = true end end)
+		local function restoreModel(m)
+			local o = V.anti[m]
+			if not o then return end
+			for p, st in pairs(o) do
+				if p.Parent then p.CanCollide, p.CanTouch = st[1], st[2] end
+			end
+			V.anti[m] = nil
+		end
+		task.spawn(function()
+			while alive do
+				task.wait(0.6)
+				local ok = pcall(function()
+					local me = root()
+					if not S.vanti or not me then
+						if next(V.anti) then for m in pairs(V.anti) do restoreModel(m) end end
+						V.nAnti = 0
+						return
+					end
+					local n, seen = 0, {}
+					for seat in pairs(V.seats) do
+						if not seat.Parent then
+							V.seats[seat] = nil
+						else
+							local m = modelOf(seat)
+							if not seen[m] and not isMine(m) and not (lp.Character and seat:IsDescendantOf(lp.Character)) then
+								seen[m] = true
+								if (seat.Position - me.Position).Magnitude < CFG.vantiR then
+									n += 1
+									if not V.anti[m] then
+										local o = {}
+										for _, d in ipairs(m:GetDescendants()) do
+											if d:IsA("BasePart") and (d.CanCollide or d.CanTouch) then
+												o[d] = {d.CanCollide, d.CanTouch}
+												d.CanCollide, d.CanTouch = false, false
+											end
+										end
+										V.anti[m] = o
+									end
+								else
+									restoreModel(m)
+								end
+							end
+						end
+					end
+					for m in pairs(V.anti) do if not seen[m] then restoreModel(m) end end
+					V.nAnti = n
+				end)
+				if not ok then V.antiErr = true end
+			end
+		end)
+
+		------------------------------------------------------------
+		-- Sayfalar
+		------------------------------------------------------------
+		for _, pg in ipairs(H.TOOLS) do
+			if pg.page == "Kaydedilenler" and pg.cards[1] then
+				local rows = pg.cards[1].rows
+				table.insert(rows, 2, {"btn", "Çoklu Kayıt: Oyuncu Seç", function() H.watchPanel() end})
+				table.insert(rows, 3, {"stat", "Kaydedilen oyuncu", function() return H.watchCount() end})
+				table.insert(rows, 4, {"btn", "Sunucudaki Herkesi Ekle", function() H.watchAll() end})
+				table.insert(rows, 5, {"btn", "Kayıt Listesini Temizle", function() H.watchClear() end})
+			end
+			if pg.page == "Arkadaş" and pg.cards[1] then
+				table.insert(pg.cards[1].rows, 2, {"tog", "friendbell"})
+				table.insert(pg.cards[1].rows, 3, {"stat", "Takipte (Target)", function() return H.followCount() end})
+			end
+		end
+		table.insert(H.TOOLS, {page = "Vehicle", cards = {
+			{title = "Vehicle Fly", rows = {
+				{"tog", "vfly"},
+				{"step", "Uçuş Hızı", "vflySpeed", 20, 400, 20},
+				{"tog", "vaim"},
+				{"tog", "vhold"},
+				{"tog", "vnoclip"},
+				{"tog", "vmulti"},
+				{"stat", "Kayıtlı araç", function() return H.vehCount() end},
+				{"btn", "Araç Listesini Temizle", function() H.vehClear() end},
+			}},
+			{title = "Spin (max 50000)", rows = {
+				{"tog", "vspin"},
+				{"step", "Spin Gücü", "vspinPow", 0, 50000, 2500},
+				{"stat", "Spin durumu", function() return (V.spinPaused and S.vspin) and "oyuncu yakın, durdu" or (S.vspin and "dönüyor" or "kapalı") end},
+			}},
+			{title = "Araç Anti (yerel)", rows = {
+				{"tog", "vanti"},
+				{"step", "Yarıçap", "vantiR", 30, 300, 10},
+				{"stat", "Etkisiz araç/gemi", function() return V.nAnti end},
+			}},
+		}})
+
+		------------------------------------------------------------
+		-- Görünüm: derin degrade, kenar parlaması, tab
+		------------------------------------------------------------
+		H.deepG = {}
+		function H.deepAdd(frame)
+			local g = Instance.new("UIGradient")
+			g.Name = "_AM_Deep"
+			g.Rotation = 62
+			g.Parent = frame
+			H.deepG[#H.deepG + 1] = g
+			paint(function()
+				g.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+					ColorSequenceKeypoint.new(0.55, Color3.new(0.72, 0.72, 0.72)),
+					ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1):Lerp(COL.accent, 0.4)),
+				})
+			end)
+			g.Enabled = (UI.bgmode or 0) < 2
+		end
+		do
+			local oba = H.bgApply
+			H.bgApply = function(...)
+				local r = oba(...)
+				for _, g in ipairs(H.deepG) do g.Enabled = (UI.bgmode or 0) < 2 end
+				return r
+			end
+		end
+		pcall(H.deepAdd, main)
+		pcall(function()
+			local sg = Instance.new("UIGradient")
+			sg.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(110, 110, 120)),
+				ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+			})
+			sg.Parent = stroke
+			bind(RS.Heartbeat, function()
+				if not UI.noanim then sg.Rotation = (os.clock() * 40) % 360 end
+			end)
+		end)
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -7650,10 +8246,11 @@ H.m2ok, H.m2err = pcall(function()
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling", "esyaanti", "devlaganti", "atesanti"},
-		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "saveall", "reattach"},
+		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "friendbell", "saveall", "reattach"},
 	}
 	CATS["Görsel"] = {"esp", "esp2", "streamassist", "clock"}
-	local CAT_ORDER = {"Hareket", "Koruma", "Gelişmiş", "Görsel"}
+	CATS["Araç"] = {"vfly", "vaim", "vhold", "vnoclip", "vmulti", "vspin", "vanti"}
+	local CAT_ORDER = {"Hareket", "Araç", "Koruma", "Gelişmiş", "Görsel"}
 	local ORDER = {}
 	M.catOf = {}
 	for _, c in ipairs(CAT_ORDER) do
@@ -7910,6 +8507,7 @@ H.m2ok, H.m2err = pcall(function()
 		}, root2)
 		paint(function() bd.BackgroundColor3 = COL.bg end)
 		H.bgAdd(bd, true)
+		if H.deepAdd then pcall(H.deepAdd, bd) end
 		H.partAdd(bd)
 	end
 
@@ -7942,7 +8540,7 @@ H.m2ok, H.m2err = pcall(function()
 	end
 
 	local dock = mk("ScrollingFrame", {
-		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(600, 44),
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -8), Size = UDim2.fromOffset(600, 48),
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X,
 		ScrollBarThickness = 0, BackgroundColor3 = Color3.fromRGB(18, 18, 22),
 		BackgroundTransparency = 0.05, BorderSizePixel = 0,
@@ -7955,12 +8553,13 @@ H.m2ok, H.m2err = pcall(function()
 	}, dock)
 	local function fitDock()
 		local need = dockLay.AbsoluteContentSize.X + 16
-		dock.Size = UDim2.fromOffset(math.max(120, math.min(need, gui.AbsoluteSize.X - 16)), 44)
+		dock.Size = UDim2.fromOffset(math.max(120, math.min(need, gui.AbsoluteSize.X - 16)), 48)
 	end
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Şüpheli", "Merkez", "Arkadaş", "Kaydedilenler", "Görsel", "Araçlar", "Oyun", "Target", "Parrot", "Teşhis", "Void", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Merkez", "Kaydedilenler", "Görsel", "Vehicle", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Teşhis", "Log", "Ayar"}
+	local TAB_GROUP_END = {Arkadaş = true, Görsel = true, Void = true}
 
 	function M.show(name)
 		M.page = name
@@ -7973,6 +8572,16 @@ H.m2ok, H.m2err = pcall(function()
 		end
 		search2.PlaceholderText = (name == "Oyuncu") and "Oyuncu ara…" or "Anahtar ara…"
 		search2.Visible = (name == "Anahtarlar" or name == "Oyuncu")
+		local tb0 = tabs2[name]
+		if tb0 then
+			task.defer(function()
+				pcall(function()
+					local tx = tb0.AbsolutePosition.X - dock.AbsolutePosition.X + dock.CanvasPosition.X - (dock.AbsoluteSize.X - tb0.AbsoluteSize.X) / 2
+					local mx = math.max(0, dock.AbsoluteCanvasSize.X - dock.AbsoluteSize.X)
+					TweenService:Create(dock, TweenInfo.new(0.25, Enum.EasingStyle.Quad), {CanvasPosition = Vector2.new(math.clamp(tx, 0, mx), 0)}):Play()
+				end)
+			end)
+		end
 		local pg = pages2[name]
 		if pg and not UI.noanim then
 			pg.Position = UDim2.fromOffset(18, 0)
@@ -7982,15 +8591,18 @@ H.m2ok, H.m2err = pcall(function()
 
 	for i, n in ipairs(TAB_NAMES) do
 		local b = mk("TextButton", {
-			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), BackgroundColor3 = WHITE,
+			AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 36), BackgroundColor3 = WHITE,
 			BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = n,
-			Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = WHITE, LayoutOrder = i,
+			Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = WHITE, LayoutOrder = i * 2,
 		}, dock)
 		corner(b, 16)
 		mk("UIPadding", {PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)}, b)
 		tabs2[n] = b
 		bind(b.Activated, function() M.show(n) end)
 		newPage(n)
+		if TAB_GROUP_END[n] then
+			mk("Frame", {Size = UDim2.fromOffset(2, 20), BackgroundColor3 = Color3.fromRGB(90, 90, 105), BorderSizePixel = 0, LayoutOrder = i * 2 + 1}, dock)
+		end
 	end
 
 	-- küçült / aç
