@@ -155,7 +155,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.9.8"
+H.VER = "3.9.9"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -270,6 +270,7 @@ end
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
+		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
 		routetp = "boolean", routeloop = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
@@ -3871,6 +3872,13 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.9.9", "2026-12-20", {
+		"Yeni 'Tarama' sekmesi: sunucudaki herkesi tarar; profil resmi, hesap yaşı, mesafe, yüklü mü, risk tahmini ve ayrıntılı özet; sıralama ve süzgeç",
+		"Arkadaş sekmesi: süzgeç, sıralama, takip listesi, hepsini takibe al, zil testi, listeyi kopyala",
+		"Kaydedilenler: arama, etiket süzgeci, 'kim ne kadar yazdı', dosyaya aktarma",
+		"RGB: 5 renk paleti (gökkuşağı, tema, okyanus, ateş, neon) ve 5 kademe hız",
+		"Ayar: menü şeffaflığı ve sekme yazı boyutu",
+	}},
 	{"3.9.8", "2026-12-20", {
 		"Menü 2 artık tek ana menü; Menü 1 sadece Eklenti ve Tuş Atama paneli olarak gizli kaldı (Ayar > Eklenti ve Tuş Atama paneli)",
 		"Düzeltme: 3.9.6'da Türkçe harfli tablo anahtarı yüzünden menü hiç açılmıyordu",
@@ -5683,7 +5691,7 @@ H.safe("araclar", function()
 				local function addStroke(s)
 					local g = Instance.new("UIGradient")
 					g.Name = "_AM_RGB"
-					g.Color = H.RAINBOW
+					g.Color = H.rgbSeq and H.rgbSeq() or H.RAINBOW
 					g.Parent = s
 					H.rgbT[#H.rgbT + 1] = {s = s, g = g, c = s.Color, t = s.Transparency}
 					s.Color = Color3.new(1, 1, 1)
@@ -5707,7 +5715,7 @@ H.safe("araclar", function()
 							if d:IsA("TextLabel") and d.Font == Enum.Font.GothamBold and d.TextSize >= 13 then
 								local g = Instance.new("UIGradient")
 								g.Name = "_AM_RGBT"
-								g.Color = H.RAINBOW
+								g.Color = H.rgbSeq and H.rgbSeq() or H.RAINBOW
 								g.Parent = d
 								H.rgbT[#H.rgbT + 1] = {g = g, text = true}
 							end
@@ -5729,8 +5737,8 @@ H.safe("araclar", function()
 			if UI.shadow or sh.Visible then H.shadowSync() end
 			if (UI.rgb or 0) > 0 then
 				local t = os.clock()
-				local rot = (t * 90) % 360
-				local off = Vector2.new(((t * 0.6) % 2) - 1, 0)
+				local rot = (t * 90 * (UI.rgbspd or 3) / 3) % 360
+				local off = Vector2.new(((t * 0.6 * (UI.rgbspd or 3) / 3) % 2) - 1, 0)
 				for _, e in ipairs(H.rgbT) do
 					if e.text then e.g.Offset = off else e.g.Rotation = rot end
 				end
@@ -7432,9 +7440,11 @@ H.safe("araclar", function()
 		local function days()
 			local order, map = {}, {}
 			for _, e in ipairs(H.saved) do
-				local d = os.date("%Y-%m-%d", e.t)
-				if not map[d] then map[d] = {} order[#order + 1] = d end
-				table.insert(map[d], e)
+				if not H.savedPass or H.savedPass(e) then
+					local d = os.date("%Y-%m-%d", e.t)
+					if not map[d] then map[d] = {} order[#order + 1] = d end
+					table.insert(map[d], e)
+				end
 			end
 			table.sort(order, function(a, b) return a > b end)
 			return order, map
@@ -8164,6 +8174,454 @@ H.safe("araclar", function()
 		end)
 	end)
 
+	-- v3.9.9: oyuncu tarama, arkadaş/kayıt seçenekleri, RGB paletleri
+	H.safe("v397", function()
+		local WHITE, GRAY, DARK = Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165), Color3.fromRGB(20, 20, 24)
+		local C_BG, C_ROW = Color3.fromRGB(20, 20, 26), Color3.fromRGB(34, 34, 43)
+		local GREEN, RED, AMBER, BLUE = Color3.fromRGB(80, 220, 120), Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 190, 60), Color3.fromRGB(90, 160, 255)
+
+		------------------------------------------------------------
+		-- RGB paletleri ve hız
+		------------------------------------------------------------
+		H.PALN = {"Gökkuşağı", "Tema Rengi", "Okyanus", "Ateş", "Neon"}
+		local function seq(cols)
+			local k, n = {}, #cols
+			for i, c in ipairs(cols) do k[#k + 1] = ColorSequenceKeypoint.new((i - 1) / (n - 1), c) end
+			return ColorSequence.new(k)
+		end
+		function H.rgbSeq()
+			local p = UI.rgbpal or 0
+			if p == 1 then
+				local a = COL.accent
+				return seq({a, Color3.new(1, 1, 1), a:Lerp(Color3.new(0, 0, 0), 0.4), a})
+			elseif p == 2 then
+				return seq({Color3.fromRGB(0, 120, 255), Color3.fromRGB(0, 230, 230), Color3.fromRGB(130, 90, 255), Color3.fromRGB(0, 120, 255)})
+			elseif p == 3 then
+				return seq({Color3.fromRGB(255, 40, 0), Color3.fromRGB(255, 150, 0), Color3.fromRGB(255, 235, 80), Color3.fromRGB(255, 40, 0)})
+			elseif p == 4 then
+				return seq({Color3.fromRGB(255, 0, 200), Color3.fromRGB(60, 255, 120), Color3.fromRGB(0, 220, 255), Color3.fromRGB(255, 0, 200)})
+			end
+			return H.RAINBOW
+		end
+		function H.palText() return "RGB Renk: " .. H.PALN[(UI.rgbpal or 0) + 1] end
+		function H.spdText() return "RGB Hız: " .. (UI.rgbspd or 3) .. "/5" end
+
+		------------------------------------------------------------
+		-- Oyuncu tarama
+		------------------------------------------------------------
+		H.joinT, H.scanFriend, H.scanBoxes = {}, {}, {}
+		for _, p in ipairs(Players:GetPlayers()) do H.joinT[p] = os.clock() end
+		bind(Players.PlayerAdded, function(p) H.joinT[p] = os.clock() end)
+		H.SCSORT = {"Risk", "Mesafe", "Hesap yaşı (yeni önce)", "İsim"}
+		H.SCFILT = {"Hepsi", "Sadece riskli", "Yeni hesap (<30 gün)", "Yüklü olmayan", "Arkadaşlarım"}
+		local function isFriend(p)
+			local v = H.scanFriend[p.UserId]
+			if v == nil then
+				H.scanFriend[p.UserId] = false
+				task.spawn(function()
+					local ok, r = pcall(function() return lp:IsFriendsWith(p.UserId) end)
+					H.scanFriend[p.UserId] = ok and r == true
+				end)
+				return false
+			end
+			return v
+		end
+		local function why(p)
+			local e = H.sus and H.sus[p]
+			local l = {}
+			if e then
+				for r, t in pairs(e.why) do if os.clock() - t < 60 then l[#l + 1] = r end end
+				table.sort(l)
+			end
+			return l, e and e.score or 0
+		end
+		function H.scanInfo(p)
+			local ch = p.Character
+			local inWs = ch and ch:IsDescendantOf(workspace)
+			local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+			local hu = ch and ch:FindFirstChildOfClass("Humanoid")
+			local me = root()
+			local pos = (pr and pr.Position) or (H.seen and H.seen[p] and H.seen[p].pos)
+			local reasons, score = why(p)
+			local tool = ch and ch:FindFirstChildOfClass("Tool")
+			local acc = 0
+			if ch then for _, d in ipairs(ch:GetChildren()) do if d:IsA("Accessory") then acc += 1 end end end
+			local msgs = 0
+			if H.saved then for _, e in ipairs(H.saved) do if e.n == p.Name then msgs += 1 end end end
+			local risk, rc = "normal", GREEN
+			if H.isWL(p) then risk, rc = "güvenli liste", BLUE
+			elseif score >= CFG.susMin * 2 then risk, rc = "YÜKSEK", RED
+			elseif score >= CFG.susMin then risk, rc = "ŞÜPHELİ", AMBER
+			elseif p.AccountAge < 30 then risk, rc = "yeni hesap", AMBER end
+			return {
+				p = p, name = p.Name, disp = p.DisplayName, id = p.UserId, age = p.AccountAge, mem = p.MembershipType.Name,
+				friend = isFriend(p), loaded = (inWs and pr ~= nil) and true or false, dist = (pos and me) and (pos - me.Position).Magnitude or nil,
+				hp = hu and math.floor(hu.Health) or nil, maxhp = hu and math.floor(hu.MaxHealth) or nil, ws = hu and math.floor(hu.WalkSpeed) or nil,
+				jp = hu and math.floor(hu.JumpPower) or nil, rig = hu and hu.RigType.Name or nil, sit = hu and hu.SeatPart ~= nil,
+				speed = pr and math.floor(pr.AssemblyLinearVelocity.Magnitude) or nil, tool = tool and tool.Name or nil, acc = acc,
+				team = p.Team and p.Team.Name or nil, score = score, reasons = reasons, risk = risk, rc = rc, msgs = msgs,
+				stay = os.clock() - (H.joinT[p] or os.clock()), watch = H.watch and H.watch[p.UserId] ~= nil,
+				follow = H.followed and H.followed[p.UserId] ~= nil,
+			}
+		end
+		local function ago(s)
+			s = math.floor(s)
+			if s < 60 then return s .. " sn" end
+			if s < 3600 then return math.floor(s / 60) .. " dk" end
+			return math.floor(s / 3600) .. " sa " .. math.floor(s % 3600 / 60) .. " dk"
+		end
+		function H.scanDetail(p)
+			local i = H.scanInfo(p)
+			local L = {
+				("%s  (@%s)  ID %d"):format(i.disp, i.name, i.id),
+				("RİSK: %s · skor %.1f (tahmin, kanıt değil)"):format(i.risk, i.score),
+				"",
+				("Hesap yaşı: %d gün (%s)"):format(i.age, i.age < 30 and "YENİ hesap" or (i.age < 180 and "genç" or "eski")),
+				"Üyelik: " .. i.mem,
+				"Arkadaşım mı: " .. (i.friend and "evet" or "hayır / bilinmiyor"),
+				"Sunucuda: " .. ago(i.stay) .. " (menü gördüğünden beri)",
+				"Takım: " .. tostring(i.team or "-"),
+				"",
+				"Karakter: " .. (i.loaded and "yüklü" or "yüklü değil (akış dışı / uzakta)"),
+				"Mesafe: " .. (i.dist and (math.floor(i.dist) .. " stud" .. (i.loaded and "" or " (son bilinen konum)")) or "bilinmiyor"),
+				"Can: " .. (i.hp and (i.hp .. "/" .. i.maxhp) or "-"),
+				"Yürüme hızı: " .. tostring(i.ws or "-") .. " · zıplama: " .. tostring(i.jp or "-"),
+				"Anlık hız: " .. tostring(i.speed or "-") .. " · oturuyor: " .. (i.sit and "evet" or "hayır"),
+				"Elindeki eşya: " .. tostring(i.tool or "-"),
+				"Aksesuar sayısı: " .. i.acc .. " · rig: " .. tostring(i.rig or "-"),
+				"",
+				"Kaydedilen mesaj: " .. i.msgs,
+				"Çoklu kayıtta: " .. (i.watch and "evet" or "hayır") .. " · takipte: " .. (i.follow and "evet" or "hayır"),
+				"Şüphe nedenleri: " .. (#i.reasons > 0 and table.concat(i.reasons, ", ") or "yok"),
+			}
+			return table.concat(L, "\n")
+		end
+		function H.scanList()
+			local out = {}
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					local i = H.scanInfo(p)
+					local f = UI.scanfilt or 0
+					local keep = true
+					if f == 1 then keep = i.risk == "YÜKSEK" or i.risk == "ŞÜPHELİ"
+					elseif f == 2 then keep = i.age < 30
+					elseif f == 3 then keep = not i.loaded
+					elseif f == 4 then keep = i.friend end
+					if keep then out[#out + 1] = i end
+				end
+			end
+			local so = UI.scansort or 0
+			table.sort(out, function(a, b)
+				if so == 1 then return (a.dist or 1e9) < (b.dist or 1e9)
+				elseif so == 2 then return a.age < b.age
+				elseif so == 3 then return a.name:lower() < b.name:lower() end
+				if a.score ~= b.score then return a.score > b.score end
+				return a.age < b.age
+			end)
+			return out
+		end
+		function H.scanText()
+			local list = H.scanList()
+			local L = {("OYUNCU TARAMASI · %d oyuncu · sıralama: %s · süzgeç: %s"):format(#list, H.SCSORT[(UI.scansort or 0) + 1], H.SCFILT[(UI.scanfilt or 0) + 1]), "(risk tahmindir, kanıt değil)", ""}
+			for _, i in ipairs(list) do
+				L[#L + 1] = ("%s (@%s) [%s] hesap %dg · %s · %s"):format(i.disp, i.name, i.risk, i.age, i.dist and (math.floor(i.dist) .. " stud") or "?", i.loaded and "yüklü" or "uzakta")
+			end
+			if #list == 0 then L[#L + 1] = "Bu süzgeçle oyuncu yok." end
+			return table.concat(L, "\n")
+		end
+		function H.scanSig()
+			local t = {tostring(UI.scansort), tostring(UI.scanfilt)}
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					local i = H.scanInfo(p)
+					t[#t + 1] = ("%d|%s|%s|%d|%s"):format(i.id, i.risk, tostring(i.loaded), i.dist and math.floor(i.dist / 25) or -1, tostring(i.friend))
+				end
+			end
+			return table.concat(t, ";")
+		end
+		function H.scanKick()
+			local s = H.scanSig()
+			for _, b in ipairs(H.scanBoxes) do if b.Parent then b.Text = s end end
+		end
+		local function mkLabel(parent, txt, size, bold, col, pos, sz)
+			local l = Instance.new("TextLabel")
+			l.BackgroundTransparency = 1
+			l.Position, l.Size = pos, sz
+			l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+			l.TextSize, l.TextColor3, l.Text = size, col, txt
+			l.TextXAlignment = Enum.TextXAlignment.Left
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.Parent = parent
+			return l
+		end
+		function H.scanView(parent, height, order)
+			local sf = Instance.new("ScrollingFrame")
+			sf.Size = UDim2.new(1, -4, 0, math.min(height or 320, math.max(230, gui.AbsoluteSize.Y - 190)))
+			sf.LayoutOrder = order or 0
+			sf.BackgroundColor3 = C_BG
+			sf.BorderSizePixel = 0
+			sf.ScrollBarThickness = 5
+			sf.CanvasSize = UDim2.new()
+			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			sf.ScrollingDirection = Enum.ScrollingDirection.Y
+			sf.ElasticBehavior = Enum.ElasticBehavior.Never
+			sf.Active = true
+			sf.Parent = parent
+			corner(sf, 10)
+			local ll = Instance.new("UIListLayout")
+			ll.Padding = UDim.new(0, 5)
+			ll.SortOrder = Enum.SortOrder.LayoutOrder
+			ll.Parent = sf
+			local pd = Instance.new("UIPadding")
+			pd.PaddingTop, pd.PaddingBottom, pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 6), UDim.new(0, 10), UDim.new(0, 6), UDim.new(0, 8)
+			pd.Parent = sf
+			local sig = Instance.new("TextLabel")
+			sig.Name = "_sig"
+			sig.Visible = false
+			sig.Size = UDim2.new()
+			sig.BackgroundTransparency = 1
+			sig.Text = ""
+			sig.LayoutOrder = -1
+			sig.Parent = sf
+			local function rebuild()
+				local keep = sf.CanvasPosition
+				for _, c in ipairs(sf:GetChildren()) do if c.Name == "_AM_SC" then c:Destroy() end end
+				local list = H.scanList()
+				local risky = 0
+				for _, i in ipairs(list) do if i.risk == "YÜKSEK" or i.risk == "ŞÜPHELİ" then risky += 1 end end
+				local hd = mkLabel(sf, ("%d oyuncu · %d riskli · %s · %s"):format(#list, risky, H.SCSORT[(UI.scansort or 0) + 1], H.SCFILT[(UI.scanfilt or 0) + 1]), 12, true, WHITE, UDim2.new(), UDim2.new(1, 0, 0, 22))
+				hd.Name = "_AM_SC"
+				hd.LayoutOrder = 0
+				for n, i in ipairs(list) do
+					local row = Instance.new("Frame")
+					row.Name = "_AM_SC"
+					row.LayoutOrder = n
+					row.Size = UDim2.new(1, 0, 0, 66)
+					row.BackgroundColor3 = C_ROW
+					row.BorderSizePixel = 0
+					row.Parent = sf
+					corner(row, 10)
+					local bar = Instance.new("Frame")
+					bar.Size = UDim2.new(0, 4, 1, -12)
+					bar.Position = UDim2.fromOffset(3, 6)
+					bar.BackgroundColor3 = i.rc
+					bar.BorderSizePixel = 0
+					bar.Parent = row
+					corner(bar, 2)
+					local av = Instance.new("ImageLabel")
+					av.Position, av.Size = UDim2.fromOffset(12, 10), UDim2.fromOffset(46, 46)
+					av.BackgroundColor3 = C_BG
+					av.BorderSizePixel = 0
+					av.ImageTransparency = i.loaded and 0 or 0.5
+					av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. i.id .. "&w=150&h=150"
+					av.Parent = row
+					corner(av, 23)
+					mkLabel(row, i.disp, 13, true, WHITE, UDim2.fromOffset(66, 5), UDim2.new(1, -186, 0, 17))
+					local rb = mkLabel(row, i.risk, 9, true, DARK, UDim2.new(1, -110, 0, 6), UDim2.fromOffset(104, 14))
+					rb.TextXAlignment = Enum.TextXAlignment.Center
+					rb.BackgroundTransparency = 0
+					rb.BackgroundColor3 = i.rc
+					corner(rb, 7)
+					mkLabel(row, ("@%s · hesap %d gün%s"):format(i.name, i.age, i.friend and " · arkadaş" or ""), 11, false, Color3.fromRGB(190, 190, 205), UDim2.fromOffset(66, 22), UDim2.new(1, -76, 0, 14))
+					mkLabel(row, ("%s · %s · can %s"):format(i.dist and (math.floor(i.dist) .. " stud") or "konum yok", i.loaded and "yüklü" or "uzakta", i.hp and tostring(i.hp) or "-"), 11, false, GRAY, UDim2.fromOffset(66, 37), UDim2.new(1, -170, 0, 14))
+					local function sb(txt, x, cb)
+						local b = Instance.new("TextButton")
+						b.Position, b.Size = UDim2.new(1, x, 1, -22), UDim2.fromOffset(50, 18)
+						b.Font, b.TextSize, b.Text, b.TextColor3 = Enum.Font.GothamBold, 10, txt, WHITE
+						b.BackgroundColor3 = Color3.fromRGB(60, 60, 75)
+						b.AutoButtonColor = false
+						b.Parent = row
+						corner(b, 7)
+						bind(b.Activated, cb)
+					end
+					sb("DETAY", -170, function() H.viewer(i.disp .. " özeti", H.scanDetail(i.p)) end)
+					sb("GİT", -116, function() if H.tpToPlayer then H.tpToPlayer(i.p) end end)
+					sb(i.watch and "KAYITTA" or "KAYDET", -62, function()
+						if H.watchSet then H.watchSet(i.p, H.watch[i.id] == nil) end
+						H.scanKick()
+					end)
+				end
+				if #list == 0 then
+					local e = mkLabel(sf, "Bu süzgeçle oyuncu yok", 12, false, GRAY, UDim2.new(), UDim2.new(1, 0, 0, 30))
+					e.Name = "_AM_SC"
+					e.LayoutOrder = 1
+				end
+				task.defer(function() task.wait() if sf.Parent then sf.CanvasPosition = keep end end)
+			end
+			bind(sig:GetPropertyChangedSignal("Text"), rebuild)
+			rebuild()
+			return sf, sig
+		end
+		task.spawn(function()
+			while alive do
+				task.wait(3)
+				if #H.scanBoxes > 0 then pcall(H.scanKick) end
+			end
+		end)
+
+		------------------------------------------------------------
+		-- Arkadaş süzgeç / sıralama
+		------------------------------------------------------------
+		H.FRFILT = {"Hepsi", "Sadece oyundakiler", "Sadece takiptekiler", "Benim sunucumdakiler"}
+		H.FRSORT = {"Oyundakiler önce", "İsim", "Süre (uzun önce)", "Takip edilenler önce"}
+		function H.friendKick()
+			local s = H.friendSig()
+			for _, b in ipairs(H.friendBoxes) do if b.Parent and b:GetAttribute("AMF") then b.Text = s end end
+		end
+		function H.followText()
+			local L = {"TAKİP EDİLENLER (" .. H.followCount() .. ")", ""}
+			for id, n in pairs(H.followed) do L[#L + 1] = n .. "  (ID " .. id .. ")" end
+			if H.followCount() == 0 then L[#L + 1] = "Kimse takipte değil. Arkadaş listesinde TAKİP ET'e bas." end
+			return table.concat(L, "\n")
+		end
+		do
+			local orig = H.friendRows
+			H.friendRows = function(...)
+				local rows = orig(...)
+				local f, so = UI.frfilt or 0, UI.frsort or 0
+				local out = {}
+				for _, r in ipairs(rows) do
+					local fol = H.followed[r.id] ~= nil
+					if f == 0 or (f == 1 and r.ig) or (f == 2 and fol) or (f == 3 and r.here) then out[#out + 1] = r end
+				end
+				if so == 1 then table.sort(out, function(a, b) return a.name:lower() < b.name:lower() end)
+				elseif so == 2 then table.sort(out, function(a, b) return a.dur > b.dur end)
+				elseif so == 3 then table.sort(out, function(a, b)
+					local fa, fb = H.followed[a.id] and 1 or 0, H.followed[b.id] and 1 or 0
+					if fa ~= fb then return fa > fb end
+					return (a.ig and 1 or 0) > (b.ig and 1 or 0)
+				end) end
+				return out
+			end
+			local os0 = H.friendSig
+			H.friendSig = function(...) return (UI.frfilt or 0) .. "/" .. (UI.frsort or 0) .. "/" .. os0(...) end
+		end
+
+		------------------------------------------------------------
+		-- Kaydedilenler: arama, etiket süzgeci, dışa aktarma
+		------------------------------------------------------------
+		H.savedQ, H.savedTagI = "", 0
+		H.SVTAGS = {"Hepsi", "hedef", "anahtar", "sohbet", "izleme"}
+		function H.savedPass(e)
+			local t = H.SVTAGS[H.savedTagI + 1]
+			if t ~= "Hepsi" and not e.g:find(t, 1, true) then return false end
+			local q = H.savedQ
+			if q ~= "" then
+				local low = q:lower()
+				if not (e.n:lower():find(low, 1, true) or e.m:lower():find(low, 1, true)) then return false end
+			end
+			return true
+		end
+		function H.savedWho()
+			local c, order = {}, {}
+			for _, e in ipairs(H.saved) do
+				if not c[e.n] then c[e.n] = 0 order[#order + 1] = e.n end
+				c[e.n] += 1
+			end
+			table.sort(order, function(a, b) return c[a] > c[b] end)
+			local L = {"KİM NE KADAR YAZDI (kayıtlı mesaj)", ""}
+			for i = 1, math.min(#order, 40) do L[#L + 1] = ("%s: %d"):format(order[i], c[order[i]]) end
+			if #order == 0 then L[#L + 1] = "Kayıt yok" end
+			return table.concat(L, "\n")
+		end
+		function H.savedExport()
+			local L = {}
+			for _, e in ipairs(H.saved) do
+				if H.savedPass(e) then L[#L + 1] = ("[%s] %s%s: %s"):format(os.date("%Y-%m-%d %H:%M:%S", e.t), e.n, e.g ~= "" and (" (" .. e.g .. ")") or "", e.m) end
+			end
+			if #L == 0 then toast("Dışa aktarılacak kayıt yok") return end
+			local fn = "AdminMenu_rip_kayit_" .. os.date("%m%d_%H%M%S") .. ".txt"
+			if typeof(writefile) == "function" and pcall(writefile, fn, table.concat(L, "\n")) then
+				toast(#L .. " mesaj dosyaya yazıldı: " .. fn)
+			elseif typeof(setclipboard) == "function" then
+				pcall(setclipboard, table.concat(L, "\n"))
+				toast(#L .. " mesaj panoya kopyalandı")
+			else
+				H.viewer("Dışa aktarma", table.concat(L, "\n"))
+			end
+		end
+
+		------------------------------------------------------------
+		-- Sayfalar
+		------------------------------------------------------------
+		for _, pg in ipairs(H.TOOLS) do
+			if pg.page == "Arkadaş" and pg.cards[1] then
+				local r = pg.cards[1].rows
+				r[#r + 1] = {"btn", function() return "Süzgeç: " .. H.FRFILT[(UI.frfilt or 0) + 1] end, function(b)
+					UI.frfilt = ((UI.frfilt or 0) + 1) % #H.FRFILT dirty = true H.friendKick()
+					return "Süzgeç: " .. H.FRFILT[UI.frfilt + 1]
+				end}
+				r[#r + 1] = {"btn", function() return "Sıralama: " .. H.FRSORT[(UI.frsort or 0) + 1] end, function(b)
+					UI.frsort = ((UI.frsort or 0) + 1) % #H.FRSORT dirty = true H.friendKick()
+					return "Sıralama: " .. H.FRSORT[UI.frsort + 1]
+				end}
+				r[#r + 1] = {"stat", "Benim sunucumda", function()
+					local n = 0
+					for _, x in ipairs(H.friendRows()) do if x.here then n += 1 end end
+					return n
+				end}
+				r[#r + 1] = {"btn", "Takip Listesini Göster", function() H.viewer("Takip", H.followText()) end}
+				r[#r + 1] = {"btn", "Hepsini Takibe Al", function()
+					for _, x in ipairs(H.friends.list) do H.followed[x.VisitorId] = tostring(x.DisplayName or x.UserName) end
+					toast("Çevrimiçi arkadaşların hepsi takibe alındı")
+					H.friendKick()
+				end}
+				r[#r + 1] = {"btn", "Takibi Temizle", function() H.followed = {} toast("Takip listesi temizlendi") H.friendKick() end}
+				r[#r + 1] = {"btn", "Zili Dene", function() H.bell() end}
+				r[#r + 1] = {"btn", "Listeyi Kopyala", function()
+					local t = H.friendText()
+					if typeof(setclipboard) == "function" then pcall(setclipboard, t) toast("Kopyalandı") else H.viewer("Arkadaşlar", t) end
+				end}
+			end
+			if pg.page == "Kaydedilenler" and pg.cards[1] then
+				local r = pg.cards[1].rows
+				r[#r + 1] = {"box", "Ara (oyuncu / kelime)", function() return H.savedQ end, function(t) H.savedQ = t H.savedDay = 0 if H.savedRefresh then H.savedRefresh() end end}
+				r[#r + 1] = {"btn", function() return "Etiket: " .. H.SVTAGS[H.savedTagI + 1] end, function(b)
+					H.savedTagI = (H.savedTagI + 1) % #H.SVTAGS H.savedDay = 0
+					if H.savedRefresh then H.savedRefresh() end
+					return "Etiket: " .. H.SVTAGS[H.savedTagI + 1]
+				end}
+				r[#r + 1] = {"btn", "Kim Ne Kadar Yazdı", function() H.viewer("Kim ne kadar yazdı", H.savedWho()) end}
+				r[#r + 1] = {"btn", "Süzülenleri Dosyaya Aktar", function() H.savedExport() end}
+			end
+		end
+		table.insert(H.TOOLS, {page = "Tarama", cards = {
+			{title = "Tarama", rows = {
+				{"stat", "Oyuncu", function() return #Players:GetPlayers() - 1 end},
+				{"stat", "Riskli", function()
+					local n = 0
+					for _, p in ipairs(Players:GetPlayers()) do if p ~= lp and H.susHigh and H.susHigh(p) then n += 1 end end
+					return n
+				end},
+				{"stat", "Yüklü olmayan", function()
+					local n = 0
+					for _, p in ipairs(Players:GetPlayers()) do
+						local c = p ~= lp and p.Character
+						if p ~= lp and not (c and c:IsDescendantOf(workspace)) then n += 1 end
+					end
+					return n
+				end},
+				{"btn", function() return "Sıralama: " .. H.SCSORT[(UI.scansort or 0) + 1] end, function(b)
+					UI.scansort = ((UI.scansort or 0) + 1) % #H.SCSORT dirty = true H.scanKick()
+					return "Sıralama: " .. H.SCSORT[UI.scansort + 1]
+				end},
+				{"btn", function() return "Süzgeç: " .. H.SCFILT[(UI.scanfilt or 0) + 1] end, function(b)
+					UI.scanfilt = ((UI.scanfilt or 0) + 1) % #H.SCFILT dirty = true H.scanKick()
+					return "Süzgeç: " .. H.SCFILT[UI.scanfilt + 1]
+				end},
+				{"btn", "Şimdi Tara", function() H.scanKick() toast("Tarandı: " .. (#Players:GetPlayers() - 1) .. " oyuncu") end},
+				{"btn", "Özeti Kopyala", function()
+					local t = H.scanText()
+					if typeof(setclipboard) == "function" then pcall(setclipboard, t) toast("Kopyalandı") else H.viewer("Tarama", t) end
+				end},
+				{"btn", "Özeti Büyük Aç", function() H.viewer("Oyuncu taraması", H.scanText()) end},
+			}},
+			{title = "Oyuncu Özetleri", w = 2, rows = {
+				{"report", "Oyuncu Özetleri", function() return H.scanText() end, H.scanBoxes, function(...) return H.scanView(...) end},
+			}},
+		}})
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -8538,6 +8996,8 @@ H.m2ok, H.m2err = pcall(function()
 			Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 0,
 		}, root2)
 		paint(function() bd.BackgroundColor3 = COL.bg end)
+		H.bd2 = bd
+		if UI.bdt then bd.BackgroundTransparency = UI.bdt end
 		H.bgAdd(bd, true)
 		if H.deepAdd then pcall(H.deepAdd, bd) end
 		H.partAdd(bd)
@@ -8590,7 +9050,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Merkez", "Kaydedilenler", "Görsel", "Vehicle", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Teşhis", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Görsel", "Vehicle", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Teşhis", "Log", "Ayar"}
 	local TAB_GROUP_END = {["Arkadaş"] = true, ["Görsel"] = true, Void = true}
 
 	function M.show(name)
@@ -8628,6 +9088,7 @@ H.m2ok, H.m2err = pcall(function()
 			Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = WHITE, LayoutOrder = i * 2,
 		}, dock)
 		corner(b, 16)
+		if UI.tabsz then b.TextSize = UI.tabsz end
 		mk("UIPadding", {PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7)}, b)
 		tabs2[n] = b
 		bind(b.Activated, function() M.show(n) end)
@@ -9205,6 +9666,39 @@ H.m2ok, H.m2err = pcall(function()
 			b.Text = H.shadowText()
 			dirty = true
 		end, 13, 32)
+		pill(b1, H.palText(), function(b)
+			UI.rgbpal = ((UI.rgbpal or 0) + 1) % #H.PALN
+			if (UI.rgb or 0) == 0 then UI.rgb = 1 end
+			H.rgbApply()
+			b.Text = H.palText()
+			dirty = true
+		end, 14, 32)
+		pill(b1, H.spdText(), function(b)
+			UI.rgbspd = ((UI.rgbspd or 3) % 5) + 1
+			b.Text = H.spdText()
+			dirty = true
+		end, 15, 32)
+		do
+			local BDT = {0.05, 0.12, 0.25, 0.4, 0.6}
+			local function bdText() return "Menü Şeffaflığı: " .. math.floor((UI.bdt or 0.12) * 100) .. "%" end
+			pill(b1, bdText(), function(b)
+				local cur, nx = UI.bdt or 0.12, BDT[1]
+				for i, v in ipairs(BDT) do if math.abs(v - cur) < 0.001 then nx = BDT[(i % #BDT) + 1] end end
+				UI.bdt = nx
+				if H.bd2 then H.bd2.BackgroundTransparency = nx end
+				b.Text = bdText()
+				dirty = true
+			end, 16, 32)
+			local function tzText() return "Sekme Yazısı: " .. (UI.tabsz or 13) end
+			pill(b1, tzText(), function(b)
+				local v = UI.tabsz or 13
+				v = (v >= 16) and 11 or (v + 1)
+				UI.tabsz = v
+				for _, tb in pairs(tabs2) do tb.TextSize = v end
+				b.Text = tzText()
+				dirty = true
+			end, 17, 32)
+		end
 
 		local _, b2 = card(p, "Bilgi", 0.5125, 0.4875, 0, 1)
 		label(b2, {
