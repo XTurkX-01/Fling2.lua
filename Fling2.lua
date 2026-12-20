@@ -8559,7 +8559,7 @@ H.m2ok, H.m2err = pcall(function()
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
 	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Merkez", "Kaydedilenler", "Görsel", "Vehicle", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Teşhis", "Log", "Ayar"}
-	local TAB_GROUP_END = {Arkadaş = true, Görsel = true, Void = true}
+	local TAB_GROUP_END = {["Arkadaş"] = true, ["Görsel"] = true, Void = true}
 
 	function M.show(name)
 		M.page = name
