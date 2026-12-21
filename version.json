@@ -1,0 +1,11 @@
+{
+  "ver": "3.11.0",
+  "date": "2026-12-21",
+  "notes": [
+    "Açılış çubuğu: !open yazana ya da dokunana kadar menü kapalı bekler",
+    "Sohbet komutları ve komut çubuğu (!help)",
+    "Güvenli mod (Safe.lua) ve Loader.lua",
+    "Yeni sekmeler: Sistem, Profiller, Uyarılar, Tehlike",
+    "Oyuncu notları, risk geçmişi, yer imi sunucu bağlantısı"
+  ]
+}
