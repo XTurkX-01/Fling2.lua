@@ -1,8 +1,9 @@
 {
-  "ver": "3.11.3",
+  "ver": "3.11.4",
   "date": "2026-12-22",
   "notes": [
-    "Eşya.anti yakında yüklenen oyuncuları görünmez yapıyordu: düzeltildi",
-    "Tehlike > Acil Onarım düğmesi"
+    "Avatar gizleyen özellikler kaldırıldı",
+    "Hatalar ve ESP sekmeleri",
+    "Vücut Anti, Görünmezleri Göster"
   ]
 }

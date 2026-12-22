@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.3"
+H.VER = "3.11.4"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -279,7 +279,7 @@ function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
 		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
-		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
+		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", nomark = "boolean", bodyanti = "boolean", reveal = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
@@ -3794,7 +3794,7 @@ task.spawn(function()
 						d.giant = okS and size.Y > CFG.giantY
 						if d.giant then
 							for _, part in ipairs(d.parts) do
-								if part.Parent then part.LocalTransparencyModifier = 0.85 dimmed[part] = true end
+								-- avatar gizleme kaldırıldı
 							end
 						end
 					end
@@ -3916,6 +3916,12 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.4", "2026-12-22", {
+		"Avatar gizleyen her şey kaldırıldı: Anti-Dev saydamlaştırma, Dev/Lag avatar gizleme, Yoksay saydamlığı",
+		"Yeni Hatalar sekmesi: canlı hata kaydı (menü/oyun), durum özeti, kopyala, dosyaya yaz, yeniden dene",
+		"Yeni ESP sekmesi: tek dokunuşla ESP aç/kapa, kayıp/akış işaretini kapatma, ESP v2",
+		"Vücut Anti: yakındaki oyuncular içinden geçer; Görünmezleri Göster: Transparency ile gizlenen oyuncuları sende görünür kılar",
+	}},
 	{"3.11.3", "2026-12-22", {
 		"Eşya.anti: yakında akışla yüklenen oyuncuların parçalarını 'yeni eşya' sanıp görünmez/çarpışmasız yapıyordu - düzeltildi (oyuncu yakınındaki parçalara dokunmaz, yanlışlıkla etkisiz kalanları 1 sn içinde geri verir)",
 		"Tehlike sekmesi: Acil Onarım - gizlemeleri geri alır, eksik oyuncular için yükleme ister",
@@ -4066,10 +4072,8 @@ function H.applyIgnore(p, on)
 	local ch = p.Character
 	if not ch then return end
 	local h = ch:FindFirstChildOfClass("Humanoid")
-	if h then pcall(function() h.DisplayDistanceType = on and Enum.HumanoidDisplayDistanceType.None or Enum.HumanoidDisplayDistanceType.Viewer end) end
 	for _, d in ipairs(ch:GetDescendants()) do
 		if d:IsA("BasePart") then
-			d.LocalTransparencyModifier = on and 1 or 0
 			if on and d.CanCollide then
 				colOrig[d] = true
 				d.CanCollide = false
@@ -6462,7 +6466,7 @@ H.safe("araclar", function()
 								task.spawn(function() H.streamReq(pos, 2) end)
 							end
 							local age = now - (sn.miss or now)
-							if mark and age >= 0.4 then
+							if mark and not UI.nomark and age >= 0.4 then
 								local near = mr and (mr.Position - sn.pos).Magnitude < 120
 								local cls, col
 								if streaming then
@@ -6844,13 +6848,7 @@ H.safe("araclar", function()
 							keep[p] = true
 							if not H.dev.heavy[p] then
 								H.dev.heavy[p] = true
-								flag("devlaganti", ("Ağır/dev avatar gizlendi: %s (%d parça)"):format(p.Name, n))
-							end
-							for _, part in ipairs(d.parts) do
-								if part.Parent and part.LocalTransparencyModifier < 1 then
-									H.dev.hid[part] = {p, "part"}
-									part.LocalTransparencyModifier = 1
-								end
+								flag("devlaganti", ("Ağır/dev avatar tespit edildi (gizlenmez): %s (%d parça)"):format(p.Name, n))
 							end
 							for _, f in ipairs(d.fx) do
 								if f.Parent and f.Enabled then
@@ -10809,6 +10807,174 @@ H.safe("araclar", function()
 		end
 	end)
 
+	-- v3.11.4: Hatalar sekmesi, ESP sekmesi, Vücut Anti, Görünmezleri Göster
+	H.safe("v3914", function()
+		local LogService, ScriptContext = game:GetService("LogService"), game:GetService("ScriptContext")
+		H.elog, H.elogBoxes, H.ecount = {}, {}, {menu = 0, oyun = 0, uyari = 0}
+		local function addE(kind, msg)
+			msg = tostring(msg):sub(1, 400)
+			H.ecount[kind] = (H.ecount[kind] or 0) + 1
+			local L = H.elog
+			if #L > 0 and L[#L].m == msg then L[#L].n += 1 L[#L].t = os.date("%H:%M:%S") else
+				L[#L + 1] = {t = os.date("%H:%M:%S"), k = kind, m = msg, n = 1}
+				if #L > 150 then table.remove(L, 1) end
+			end
+			H.elogDirty = true
+		end
+		bind(ScriptContext.Error, function(msg, trace)
+			local t = tostring(trace or "")
+			local mine = (t:find("AdminMenu") or t:find("Fling2") or tostring(msg):find("Fling2")) and true or false
+			addE(mine and "menu" or "oyun", tostring(msg) .. (t ~= "" and ("\n   " .. t:gsub("\n", "\n   "):sub(1, 220)) or ""))
+		end)
+		bind(LogService.MessageOut, function(msg, typ)
+			if typ == Enum.MessageType.MessageWarning then
+				if #H.elog < 150 and (tostring(msg):find("AM_") or tostring(msg):find("Admin")) then addE("uyari", msg) end
+			end
+		end)
+		task.spawn(function()
+			while alive do
+				task.wait(1)
+				if H.elogDirty then H.elogDirty = false kick(H.elogBoxes) end
+			end
+		end)
+		function H.elogText(filter)
+			local L = {}
+			for i = #H.elog, 1, -1 do
+				local e = H.elog[i]
+				if not filter or e.k == filter then
+					L[#L + 1] = ("[%s] %s%s %s"):format(e.t, e.k:upper(), e.n > 1 and (" x" .. e.n) or "", e.m)
+				end
+				if #L >= 60 then break end
+			end
+			if #L == 0 then return "Kayıt yok." end
+			return table.concat(L, "\n")
+		end
+		function H.errAll()
+			return H.errReport() .. "\n\n--- CANLI HATA KAYDI ---\n" .. H.elogText(nil)
+		end
+		function H.errAllCopy()
+			local t = H.errAll()
+			if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Tüm hata kaydı kopyalandı") else H.viewer("Hata kaydı", t) end
+		end
+		function H.errStatus()
+			local up = math.floor(os.clock() - (H.t0 or os.clock()))
+			return ("Sürüm %s · Menü 2 %s · başarısız modül %d · menü hatası %d · oyun hatası %d · uyarı %d"):format(
+				H.VER, H.m2ok and "tamam" or "SORUNLU", #H.fails, H.ecount.menu, H.ecount.oyun, H.ecount.uyari)
+		end
+
+		-- Vücut Anti: yakındaki başkalarının parçaları sadece sende içinden geçilir olur
+		local bodyOrig = setmetatable({}, {__mode = "k"})
+		local function bodyRestore()
+			for p, o in pairs(bodyOrig) do
+				if p.Parent then p.CanCollide, p.CanTouch = o[1], o[2] end
+				bodyOrig[p] = nil
+			end
+		end
+		H.bodyRestore = bodyRestore
+		bind(RS.Stepped, function()
+			if not UI.bodyanti then return end
+			local r = root()
+			if not r then return end
+			for _, p in ipairs(Players:GetPlayers()) do
+				local c = p ~= lp and p.Character
+				local pr = c and c:FindFirstChild("HumanoidRootPart")
+				if pr then
+					local near = (pr.Position - r.Position).Magnitude < 30
+					for _, d in ipairs(c:GetDescendants()) do
+						if d:IsA("BasePart") then
+							if near then
+								if not bodyOrig[d] then bodyOrig[d] = {d.CanCollide, d.CanTouch} end
+								d.CanCollide, d.CanTouch = false, false
+							elseif bodyOrig[d] then
+								d.CanCollide, d.CanTouch = bodyOrig[d][1], bodyOrig[d][2]
+								bodyOrig[d] = nil
+							end
+						end
+					end
+				end
+			end
+		end)
+		function H.bodyText() return "Vücut Anti: " .. (UI.bodyanti and "açık (içimden geçsinler)" or "kapalı") end
+		function H.bodyToggle()
+			UI.bodyanti = (not UI.bodyanti) or nil
+			dirty = true
+			if not UI.bodyanti then bodyRestore() end
+			return H.bodyText()
+		end
+
+		-- Görünmezleri Göster: Transparency'yi 1 yapan oyuncuları sadece sende görünür kıl
+		local revOrig = setmetatable({}, {__mode = "k"})
+		local function revRestore()
+			for p, v in pairs(revOrig) do if p.Parent then p.Transparency = v end revOrig[p] = nil end
+		end
+		task.spawn(function()
+			while alive do
+				task.wait(0.5)
+				if UI.reveal then
+					for _, p in ipairs(Players:GetPlayers()) do
+						local c = p ~= lp and p.Character
+						if c then
+							local tot, hid = 0, 0
+							for _, d in ipairs(c:GetDescendants()) do
+								if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+									tot += 1
+									if d.Transparency >= 0.9 then hid += 1 end
+								end
+							end
+							if tot > 0 and hid >= tot * 0.7 then
+								for _, d in ipairs(c:GetDescendants()) do
+									if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency >= 0.9 then
+										revOrig[d] = revOrig[d] or d.Transparency
+										d.Transparency = 0
+									end
+								end
+							end
+						end
+					end
+				elseif next(revOrig) then
+					revRestore()
+				end
+			end
+		end)
+		function H.revText() return "Görünmezleri Göster: " .. (UI.reveal and "açık" or "kapalı") end
+		function H.revToggle() UI.reveal = (not UI.reveal) or nil dirty = true return H.revText() end
+
+		-- sayfalar
+		local function espT() return "ESP: " .. (S.esp and "AÇIK" or "kapalı") end
+		local function esp2T() return "ESP v2 (Avcı): " .. (S.esp2 and "açık" or "kapalı") end
+		local function markT() return "Kayıp/akış işareti: " .. (UI.nomark and "kapalı" or "açık") end
+		table.insert(H.TOOLS2, {page = "ESP", cards = {
+			{title = "ESP", rows = {
+				{"btn", espT, function() if T.esp then T.esp(not S.esp) end return espT() end},
+				{"btn", markT, function() UI.nomark = (not UI.nomark) or nil dirty = true return markT() end},
+				{"btn", esp2T, function() if T.esp2 then T.esp2(not S.esp2) end return esp2T() end},
+			}},
+			{title = "Görünürlük ve Vücut", rows = {
+				{"btn", function() return H.revText() end, function() return H.revToggle() end},
+				{"btn", function() return H.bodyText() end, function() return H.bodyToggle() end},
+				{"btn", "Kayıp Oyuncuları Onar", function() H.repairAll() end},
+			}},
+		}})
+		table.insert(H.TOOLS2, {page = "Hatalar", cards = {
+			{title = "Durum", rows = {
+				{"report", "Özet", function() return H.errStatus() end, H.elogBoxes},
+				{"btn", "Tümünü Kopyala (rapor + kayıt)", function() H.errAllCopy() end},
+				{"btn", "Sadece Menü Hatalarını Kopyala", function()
+					local t = H.errReport() .. "\n\n" .. H.elogText("menu")
+					if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Kopyalandı") else H.viewer("Menü hataları", t) end
+				end},
+				{"btn", "Modülleri Yeniden Dene", function() H.errRetry() kick(H.elogBoxes) end},
+				{"btn", "Dosyaya Yaz", function()
+					if typeof(writefile) == "function" and pcall(writefile, "AdminMenu_rip_hata.txt", H.errAll()) then toast("Yazıldı: AdminMenu_rip_hata.txt") else toast("Dosya yazılamadı") end
+				end},
+				{"btn", "Kaydı Temizle", function() H.elog = {} H.ecount = {menu = 0, oyun = 0, uyari = 0} kick(H.elogBoxes) end},
+			}},
+			{title = "Canlı Hata Kaydı", w = 1.8, rows = {
+				{"report", "Son hatalar (yeni üstte)", function() return H.elogText(nil) end, H.elogBoxes},
+			}},
+		}})
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -11251,7 +11417,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Arşiv", "Görsel", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Tehlike", "Teşhis", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Arşiv", "Görsel", "ESP", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Tehlike", "Hatalar", "Teşhis", "Log", "Ayar"}
 	local TAB_GROUP_END = {["Arkadaş"] = true, ["Arşiv"] = true, Kontrol = true, Void = true, Eklentiler = true, Tehlike = true}
 
 	function M.show(name)
