@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.2"
+H.VER = "3.11.3"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3916,6 +3916,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.3", "2026-12-22", {
+		"Eşya.anti: yakında akışla yüklenen oyuncuların parçalarını 'yeni eşya' sanıp görünmez/çarpışmasız yapıyordu - düzeltildi (oyuncu yakınındaki parçalara dokunmaz, yanlışlıkla etkisiz kalanları 1 sn içinde geri verir)",
+		"Tehlike sekmesi: Acil Onarım - gizlemeleri geri alır, eksik oyuncular için yükleme ister",
+	}},
 	{"3.11.2", "2026-12-22", {
 		"Kaybolan oyuncular: Lag kalkanı grafik kalitesini en düşüğe çekiyordu (uzaktaki oyuncuları yok ediyordu) - kaldırıldı; gizleme eşikleri yükseltildi",
 		"Tehlike sekmesi: Kayıp Oyuncu Teşhisi (kim neden görünmüyor) ve Gizlemeleri Kaldır düğmesi",
@@ -6698,8 +6702,19 @@ H.safe("araclar", function()
 			end
 			return false
 		end
+		-- akisla yeni gelen bir oyuncunun parcalari "yeni esya" sanilmasin
+		local function nearPlayer(part)
+			local pp = part.Position
+			for _, p in ipairs(Players:GetPlayers()) do
+				local c = p.Character
+				local pr = c and c:FindFirstChild("HumanoidRootPart")
+				if pr and (pr.Position - pp).Magnitude < 14 then return true end
+			end
+			return false
+		end
 		local function neutral(part)
 			if H.esya.orig[part] or not part.Parent or os.clock() < (H.noHideUntil or 0) then return end
+			if owned(part) or nearPlayer(part) then return end
 			H.esya.orig[part] = {part.CanCollide, part.CanTouch}
 			part.CanCollide = false
 			part.CanTouch = false
@@ -6717,13 +6732,26 @@ H.safe("araclar", function()
 			H.esya.hot, H.esya.win = 0, {}
 			toast("Eşyalar geri getirildi")
 		end
+		-- onarim: yanlislikla etkisiz kalan oyuncu parcalarini geri ver
+		task.spawn(function()
+			while alive do
+				task.wait(1)
+				for part, o in pairs(H.esya.orig) do
+					if part.Parent and (owned(part) or nearPlayer(part)) then
+						part.CanCollide, part.CanTouch = o[1], o[2]
+						if o[3] then part.LocalTransparencyModifier = 0 end
+						H.esya.orig[part] = nil
+					end
+				end
+			end
+		end)
 		bind(workspace.DescendantAdded, function(i)
 			if not S.esyaanti or not i:IsA("BasePart") then return end
 			local now = os.clock()
 			if now - born < 8 or not (H.calm and H.calm()) or now - (H.inputT or -9) < 0.5 then return end
 			local r = root()
 			if not r or i.Size.Magnitude > 120 then return end
-			if (i.Position - r.Position).Magnitude > CFG.esyaR or owned(i) then return end
+			if (i.Position - r.Position).Magnitude > CFG.esyaR or owned(i) or nearPlayer(i) then return end
 			local w = H.esya.win
 			w[#w + 1] = {now, i}
 			while #w > 0 and now - w[1][1] > 2 do table.remove(w, 1) end
@@ -10741,6 +10769,41 @@ H.safe("araclar", function()
 					{"btn", "Teşhisi Yenile", function() kick(H.goneBoxes) end},
 					{"btn", "Gizlemeleri Kaldır (hepsini göster)", function() H.goneFix() end},
 					{"report", "Kimler neden görünmüyor", function() return H.goneText() end, H.goneBoxes},
+				}})
+			end
+		end
+	end)
+
+	-- v3.11.3: kayip oyuncu onarimi (gizlemeleri geri al + akis iste)
+	H.safe("v3913", function()
+		function H.repairAll()
+			if H.esyaRestore then pcall(H.esyaRestore) end
+			if H.fireRestore then pcall(H.fireRestore) end
+			if H.devRestoreAll then pcall(H.devRestoreAll) end
+			local n = 0
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp and p.Character and not (H.isIG and H.isIG(p)) then
+					for _, d in ipairs(p.Character:GetDescendants()) do
+						if d:IsA("BasePart") and d.LocalTransparencyModifier > 0 then d.LocalTransparencyModifier = 0 n += 1 end
+					end
+				end
+			end
+			local asked = 0
+			if workspace.StreamingEnabled then
+				for _, p in ipairs(Players:GetPlayers()) do
+					local sn = H.seen and H.seen[p]
+					if p ~= lp and not (p.Character and p.Character:FindFirstChild("HumanoidRootPart")) and sn and sn.pos and asked < 3 then
+						asked += 1
+						pcall(function() lp:RequestStreamAroundAsync(sn.pos, 1.5) end)
+					end
+				end
+			end
+			toast(("Onarım: %d parça geri gösterildi, %d konum için yükleme istendi"):format(n, asked))
+		end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Tehlike" then
+				table.insert(pg.cards, 1, {title = "Acil Onarım", rows = {
+					{"btn", "Kayıp Oyuncuları Onar", function() H.repairAll() end},
 				}})
 			end
 		end
