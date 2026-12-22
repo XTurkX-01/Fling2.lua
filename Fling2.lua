@@ -3794,7 +3794,7 @@ task.spawn(function()
 						d.giant = okS and size.Y > CFG.giantY
 						if d.giant then
 							for _, part in ipairs(d.parts) do
-								-- avatar gizleme kaldırıldı
+								if part.Parent then part.LocalTransparencyModifier = 0.85 dimmed[part] = true end
 							end
 						end
 					end
@@ -3917,7 +3917,7 @@ end)
 
 H.CHANGES = {
 	{"3.11.4", "2026-12-22", {
-		"Avatar gizleyen her şey kaldırıldı: Anti-Dev saydamlaştırma, Dev/Lag avatar gizleme, Yoksay saydamlığı",
+		"Dev/Lag avatar gizleme ve Yoksay saydamlığı kaldırıldı (Anti-Dev Boy saydamlaştırması geri duruyor)",
 		"Yeni Hatalar sekmesi: canlı hata kaydı (menü/oyun), durum özeti, kopyala, dosyaya yaz, yeniden dene",
 		"Yeni ESP sekmesi: tek dokunuşla ESP aç/kapa, kayıp/akış işaretini kapatma, ESP v2",
 		"Vücut Anti: yakındaki oyuncular içinden geçer; Görünmezleri Göster: Transparency ile gizlenen oyuncuları sende görünür kılar",
