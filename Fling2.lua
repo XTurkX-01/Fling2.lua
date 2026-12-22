@@ -126,6 +126,11 @@ rp.FilterType = Enum.RaycastFilterType.Exclude
 
 -- Tetiklenen korumayı say + logla + bildir (0.75 sn debounce: sayaç şişmez)
 local logHook, toastHook
+function H.vmine(p)
+	local v = H.veh
+	local c, a = v and v.cons, p.AssemblyRootPart
+	return (c and a and c[a]) and true or false
+end
 local lastLog = {}
 local function flag(key, msg)
 	local now = os.clock()
@@ -158,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.0"
+H.VER = "3.11.1"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -274,7 +279,7 @@ function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
 		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
-		routetp = "boolean", routeloop = "boolean", chatbell = "number", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
+		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
@@ -1902,6 +1907,11 @@ end
 -- EKLENTİLER ("+" sekmesi): yapıştırılan kod menüye otomatik özellik ekler.
 -- Kayıt tüm oyunlarda ortaktır (AdminMenu_rip_plugins.json): bir kere ekle, hep gelsin.
 ------------------------------------------------------------
+H.PERMHELP = "IZIN TARAMASI NEDIR?\n\nEklenti kodunu eklerken menü kodun içinde internet çağrısı (HttpGet, loadstring), gizlenmiş uzun metin gibi şeyleri arar ve listeler. Amaç: başkasından aldığın kodun ne yaptığını çalıştırmadan görmen.\n\n[!] riskli çağrı, [i] bilgi.\n\nVarsayılan: riskli kod eklenir ama KAPALI kalır, sen Aç'a basarsın.\nAyarı kapatırsan (Izin sorma: kapalı) senin eklediğin her kod, risk olsa da hemen çalışır. Tarama sonucu yine gösterilir. Karar tamamen senindir."
+function H.aiCopy()
+	if typeof(setclipboard) == "function" and pcall(setclipboard, H.AI_PROMPT) then toastHook("Yapay zeka talimatı kopyalandı")
+	elseif H.viewer then H.viewer("Yapay zeka talimatı (kopyala)", H.AI_PROMPT) end
+end
 H.AI_PROMPT = [==[Roblox Luau için, "Admin Menü" adlı menüye yapıştırılacak bir EKLENTİ kodu yaz. Kod executor / LocalScript ortamında (client-side) çalışır. Şu kurallara uy:
 
 KURALLAR
@@ -2634,7 +2644,7 @@ end)
 		end
 		-- riskli çağrı varsa ya da başkasından gelen paylaşım metniyse OTOMATİK ÇALIŞTIRMA
 		local perms, riskCount = H.permText(name, code)
-		local run = riskCount == 0 and not shared
+		local run = UI.plfree or (riskCount == 0 and not shared)
 		if editing then
 			local pl = editing
 			editing = nil
@@ -2713,7 +2723,7 @@ end)
 			return
 		end
 		local perms, riskCount = H.permText(name, code)
-		local run = riskCount == 0 and not shared
+		local run = UI.plfree or (riskCount == 0 and not shared)
 		install(name, code, run)
 		if run then
 			toastHook("Eklendi: " .. name)
@@ -3455,7 +3465,7 @@ addMod("anticar", function(x)
 	local mine = x.h.SeatPart and x.h.SeatPart.AssemblyRootPart
 	local any = false
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(x.r.Position, CFG.carRadius, op)) do
-		if not p.Anchored and p.CanCollide and p.AssemblyRootPart ~= mine
+		if not p.Anchored and p.CanCollide and p.AssemblyRootPart ~= mine and not H.vmine(p)
 			and (p.AssemblyLinearVelocity.Magnitude > CFG.carSpeed or p.AssemblyAngularVelocity.Magnitude > CFG.carSpin) then
 			p.CanCollide = false
 			carOff[p] = true
@@ -3475,7 +3485,7 @@ addMod("antiseat", function(x)
 	local mine = x.h.SeatPart and x.h.SeatPart.AssemblyRootPart
 	local any = false
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(x.r.Position, CFG.carRadius, op)) do
-		if (p:IsA("Seat") or p:IsA("VehicleSeat")) and not p.Anchored and p.AssemblyRootPart ~= mine then
+		if (p:IsA("Seat") or p:IsA("VehicleSeat")) and not p.Anchored and p.AssemblyRootPart ~= mine and not H.vmine(p) then
 			local occ = p.Occupant
 			local foreign = occ ~= nil and occ.Parent ~= x.c
 			local lim = foreign and CFG.carSpeed * 0.5 or CFG.carSpeed
@@ -3504,7 +3514,7 @@ addMod("anticarmax", function(x)
 	local feet = x.r.Position.Y - 2.5
 	local any = false
 	for _, p in ipairs(workspace:GetPartBoundsInRadius(x.r.Position, math.min(CFG.carRadius, 40), op)) do
-		if not p.Anchored and p.CanCollide and p.AssemblyRootPart ~= mine and not p:IsDescendantOf(x.c)
+		if not p.Anchored and p.CanCollide and p.AssemblyRootPart ~= mine and not H.vmine(p) and not p:IsDescendantOf(x.c)
 			and (p.Position.Y + p.Size.Y / 2) > feet then
 			local ar = p.AssemblyRootPart
 			if ar and ar.AssemblyMass > CFG.carMass
@@ -3906,6 +3916,12 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.1", "2026-12-21", {
+		"Açılış çubuğu yenilendi: gerçek aşamalar (modül, arayüz, eklenti, güncelleme), parlayan ilerleme çizgisi, kayarak giriş/çıkış, sürüm ve durum rengi",
+		"Araç Kumanda Paneli: Vehicle Fly açıkken ileri/geri/sol/sağ/yukarı/aşağı/dur ve hız düğmeleri (Vehicle sayfasından kapatılır)",
+		"Anti-Araç korumaları ve Araç Anti artık Vehicle Fly ile kullandığın aracı etkisiz bırakmaz",
+		"Eklentiler: Yapay Zeka Talimatını Kopyala, İzin sorma açma/kapama, İzin Taraması açıklaması",
+	}},
 	{"3.11.0", "2026-12-21", {
 		"Açılış çubuğu: menü, ekranın üstündeki çubuğa dokunana ya da sohbete !open yazana kadar kapalı bekler (Ayar'dan kapatılır)",
 		"Sohbet komutları: !open !close !fly 80 !tp ad !hop low !fov 90 ... ve komut çubuğu (!help ile liste)",
@@ -8083,6 +8099,16 @@ H.safe("araclar", function()
 					end
 				end
 			end
+			local vi = H.vin
+			if vi and (vi.f ~= 0 or vi.r ~= 0) then
+				local cf = cam.CFrame
+				local fw = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z)
+				local rt = Vector3.new(cf.RightVector.X, 0, cf.RightVector.Z)
+				if fw.Magnitude > 0.01 and rt.Magnitude > 0.01 then
+					md = md + rt.Unit * vi.r + fw.Unit * vi.f
+					if md.Magnitude > 1 then md = md.Unit end
+				end
+			end
 			local up = flyUp
 			if not UIS:GetFocusedTextBox() then
 				if UIS:IsKeyDown(Enum.KeyCode.E) then up = 1 elseif UIS:IsKeyDown(Enum.KeyCode.Q) then up = -1 end
@@ -8214,7 +8240,7 @@ H.safe("araclar", function()
 							V.seats[seat] = nil
 						else
 							local m = seat
-							if not seen[m] and not isMine(modelOf(seat)) and not (lp.Character and seat:IsDescendantOf(lp.Character)) then
+							if not seen[m] and not isMine(modelOf(seat)) and not H.vmine(seat) and not (lp.Character and seat:IsDescendantOf(lp.Character)) then
 								seen[m] = true
 								if (seat.Position - me.Position).Magnitude < CFG.vantiR then
 									n += 1
@@ -8275,6 +8301,7 @@ H.safe("araclar", function()
 			}},
 			{title = "Araç Anti (yerel)", rows = {
 				{"tog", "vanti"},
+				{"btn", function() return "Kumanda Paneli: " .. (UI.novp and "kapalı" or "açık") end, function() UI.novp = (not UI.novp) or nil dirty = true return "Kumanda Paneli: " .. (UI.novp and "kapalı" or "açık") end},
 				{"step", "Yarıçap", "vantiR", 30, 300, 10},
 				{"stat", "Etkisiz araç/gemi", function() return V.nAnti end},
 			}},
@@ -9108,8 +9135,72 @@ H.safe("araclar", function()
 			task.spawn(function()
 				while alive do
 					task.wait(0.4)
-					local want = S.flypanel and (S.fly or S.vfly or S.freecam)
+					local want = S.flypanel and (S.fly or S.freecam)
 					pf.Visible = want and true or false
+					sc.Scale = math.clamp((CFG.btnScale or 100) / 100, 0.6, 1.8)
+				end
+			end)
+		end
+
+		-- Araç kumanda paneli: Vehicle Fly açıkken ileri/geri/sol/sağ/yukarı/aşağı (sürüklenir)
+		H.vin = {f = 0, r = 0}
+		do
+			local pf = Instance.new("Frame")
+			pf.Name = "_AM_VPanel"
+			pf.AnchorPoint = Vector2.new(1, 1)
+			pf.Position = UDim2.new(1, -12, 1, -90)
+			pf.Size = UDim2.fromOffset(176, 226)
+			pf.BackgroundColor3 = C_BG
+			pf.BackgroundTransparency = 0.12
+			pf.Active = true
+			pf.Visible = false
+			pf.ZIndex = 20
+			pf.Parent = gui
+			corner(pf, 14)
+			local sc = Instance.new("UIScale")
+			sc.Name = "_AM_BS"
+			sc.Parent = pf
+			local grip = mkLab(pf, "ARAÇ KUMANDA  (sürükle)", 10, true, GRAY, UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 14))
+			grip.TextXAlignment = Enum.TextXAlignment.Center
+			grip.Active = true
+			grip.ZIndex = 21
+			makeDrag(grip, pf)
+			local function pb(txt, x, y, w, hh, down, up, col)
+				local b = Instance.new("TextButton")
+				b.Position, b.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, hh)
+				b.Font, b.TextSize, b.Text, b.TextColor3 = Enum.Font.GothamBold, 11, txt, WHITE
+				b.BackgroundColor3 = col
+				b.AutoButtonColor = false
+				b.ZIndex = 21
+				b.Parent = pf
+				corner(b, 10)
+				bind(b.InputBegan, function(i) if isTap(i) then down() end end)
+				bind(b.InputEnded, function(i) if isTap(i) then up() end end)
+				return b
+			end
+			local MV = Color3.fromRGB(55, 70, 105)
+			pb("ILERI", 62, 20, 52, 40, function() H.vin.f = 1 end, function() H.vin.f = 0 end, MV)
+			pb("SOL", 6, 64, 52, 40, function() H.vin.r = -1 end, function() H.vin.r = 0 end, MV)
+			pb("SAG", 118, 64, 52, 40, function() H.vin.r = 1 end, function() H.vin.r = 0 end, MV)
+			pb("GERI", 62, 108, 52, 40, function() H.vin.f = -1 end, function() H.vin.f = 0 end, MV)
+			local c = pb("DUR", 62, 64, 52, 40, function() H.vin.f, H.vin.r, flyUp = 0, 0, 0 end, function() end, Color3.fromRGB(90, 50, 50))
+			pb("YUKARI", 6, 154, 80, 36, function() flyUp = 1 end, function() flyUp = 0 end, Color3.fromRGB(50, 120, 200))
+			pb("ASAGI", 90, 154, 80, 36, function() flyUp = -1 end, function() flyUp = 0 end, Color3.fromRGB(200, 90, 60))
+			local function spd(f)
+				CFG.vflySpeed = math.clamp(math.floor(CFG.vflySpeed * f + 0.5), 10, 400)
+				dirty = true
+				toast("Araç hızı: " .. CFG.vflySpeed)
+			end
+			pb("HIZ -", 6, 196, 80, 24, function() spd(0.8) end, function() end, C_BTN)
+			pb("HIZ +", 90, 196, 80, 24, function() spd(1.25) end, function() end, C_BTN)
+			task.spawn(function()
+				while alive do
+					task.wait(0.3)
+					local want = S.vfly and not UI.novp
+					if pf.Visible ~= (want and true or false) then
+						pf.Visible = want and true or false
+						if not want then H.vin.f, H.vin.r = 0, 0 end
+					end
 					sc.Scale = math.clamp((CFG.btnScale or 100) / 100, 0.6, 1.8)
 				end
 			end)
@@ -9513,6 +9604,9 @@ H.safe("araclar", function()
 					if n == "" or trim2(c) == "" then toast("Ad ve kod gerekli") return end
 					if H.libInstall then H.libInstall(n, c) kick(H.plugBoxes) end
 				end},
+				{"btn", "Yapay Zeka Talimatını Kopyala", function() H.aiCopy() end},
+				{"btn", function() return "İzin sorma: " .. (UI.plfree and "kapalı (hepsi çalışır)" or "açık (riskli bekler)") end, function() UI.plfree = (not UI.plfree) or nil dirty = true return "İzin sorma: " .. (UI.plfree and "kapalı (hepsi çalışır)" or "açık (riskli bekler)") end},
+				{"btn", "İzin Taraması Nedir?", function() H.viewer("İzin taraması", H.PERMHELP) end},
 				{"btn", "Kutuları Temizle", function() H.plName2, H.plCode2 = "", "" if H.refreshBoxes then H.refreshBoxes() end end},
 				{"btn", "Gelişmiş Düzenleyici (Menü 1)", function() H.setLayout(1) if showTab then showTab("Eklenti") end end},
 			}},
@@ -11806,50 +11900,135 @@ H.m2ok, H.m2err = pcall(function()
 	H.barOpen = function() return false end
 	if not UI.nobar then
 		root2.Visible, open2.Visible, main.Visible, openB.Visible = false, false, false, false
-		local bar = Instance.new("TextButton")
+		local TW = H.TW
+		local anim = not UI.noanim
+		local bar = Instance.new("CanvasGroup")
 		bar.Name = "_AM_StartBar"
 		bar.AnchorPoint = Vector2.new(0.5, 0)
-		bar.Position = UDim2.new(0.5, 0, 0, 10)
-		bar.Size = UDim2.fromOffset(270, 30)
-		bar.AutoButtonColor = false
-		bar.Text = ""
-		bar.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-		bar.BackgroundTransparency = 0.08
-		bar.ClipsDescendants = true
+		bar.Position = UDim2.new(0.5, 0, 0, anim and -70 or 10)
+		bar.Size = UDim2.fromOffset(310, 48)
+		bar.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+		bar.BackgroundTransparency = 0.04
 		bar.ZIndex = 40
 		bar.Parent = gui
-		corner(bar, 15)
+		corner(bar, 14)
 		local bst = Instance.new("UIStroke")
 		bst.Thickness = 1.5
+		bst.Transparency = 0.15
 		bst.Parent = bar
 		paint(function() if bst.Parent then bst.Color = COL.tabOn end end)
+		local function lab(txt, size, bold, col, x, y, w, h, al)
+			local l = Instance.new("TextLabel")
+			l.BackgroundTransparency = 1
+			l.Position, l.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h)
+			l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+			l.TextSize, l.TextColor3, l.Text = size, col, txt
+			l.TextXAlignment = al or Enum.TextXAlignment.Left
+			l.TextTruncate = Enum.TextTruncate.AtEnd
+			l.ZIndex = 42
+			l.Parent = bar
+			return l
+		end
+		-- logo (halka + harf)
+		local logo = Instance.new("Frame")
+		logo.Position, logo.Size = UDim2.fromOffset(10, 8), UDim2.fromOffset(28, 28)
+		logo.BorderSizePixel = 0
+		logo.ZIndex = 42
+		logo.Parent = bar
+		corner(logo, 14)
+		paint(function() if logo.Parent then logo.BackgroundColor3 = COL.accent end end)
+		local lg = lab("A", 15, true, Color3.fromRGB(20, 20, 24), 10, 8, 28, 28, Enum.TextXAlignment.Center)
+		lg.ZIndex = 43
+		lab("ADMIN MENÜ", 13, true, Color3.new(1, 1, 1), 48, 5, 150, 16)
+		local stl = lab("Başlıyor...", 10, false, Color3.fromRGB(165, 165, 180), 48, 21, 190, 14)
+		local verl = lab("v" .. H.VER, 10, true, Color3.fromRGB(120, 120, 140), 230, 7, 72, 14, Enum.TextXAlignment.Right)
+		local pct = lab("0%", 11, true, Color3.new(1, 1, 1), 250, 21, 52, 14, Enum.TextXAlignment.Right)
+		-- ilerleme çizgisi
+		local track = Instance.new("Frame")
+		track.Position, track.Size = UDim2.fromOffset(10, 41), UDim2.new(1, -20, 0, 3)
+		track.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
+		track.BorderSizePixel = 0
+		track.ZIndex = 42
+		track.Parent = bar
+		corner(track, 2)
 		local fill = Instance.new("Frame")
-		fill.Size = UDim2.new(0, 0, 1, 0)
+		fill.Size = UDim2.fromScale(0, 1)
 		fill.BorderSizePixel = 0
-		fill.BackgroundTransparency = 0.55
-		fill.ZIndex = 41
-		fill.Parent = bar
-		paint(function() if fill.Parent then fill.BackgroundColor3 = COL.accent end end)
-		local lb = Instance.new("TextLabel")
-		lb.Size = UDim2.fromScale(1, 1)
-		lb.BackgroundTransparency = 1
-		lb.Font, lb.TextSize, lb.TextColor3 = Enum.Font.GothamBold, 12, Color3.new(1, 1, 1)
-		lb.Text = "Admin Menü yükleniyor..."
-		lb.ZIndex = 42
-		lb.Parent = bar
-		H.TW:Create(fill, TweenInfo.new(UI.noanim and 0 or 1.4, Enum.EasingStyle.Quad), {Size = UDim2.new(1, 0, 1, 0)}):Play()
-		task.delay(UI.noanim and 0 or 1.5, function() if bar.Parent then lb.Text = "Hazır - dokun ya da !open yaz" end end)
-		local used = false
-		H.barOpen = function()
+		fill.BackgroundColor3 = Color3.new(1, 1, 1)
+		fill.ZIndex = 43
+		fill.Parent = track
+		corner(fill, 2)
+		local fg = Instance.new("UIGradient")
+		fg.Parent = fill
+		paint(function()
+			if fg.Parent then
+				fg.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, COL.accent), ColorSequenceKeypoint.new(0.5, Color3.new(1, 1, 1)), ColorSequenceKeypoint.new(1, COL.accent)})
+			end
+		end)
+		local function setP(v, txt)
+			if txt then stl.Text = txt end
+			pct.Text = math.floor(v * 100) .. "%"
+			TW:Create(fill, TweenInfo.new(anim and 0.3 or 0, Enum.EasingStyle.Quad), {Size = UDim2.fromScale(v, 1)}):Play()
+		end
+		-- tıklama alanı
+		local hit = Instance.new("TextButton")
+		hit.Size = UDim2.fromScale(1, 1)
+		hit.BackgroundTransparency = 1
+		hit.Text = ""
+		hit.ZIndex = 50
+		hit.Parent = bar
+		if anim then TW:Create(bar, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, 0, 0, 10)}):Play() end
+		-- parlama: tek tween (kare başına döngü yok)
+		if anim then
+			fg.Offset = Vector2.new(-1, 0)
+			TW:Create(fg, TweenInfo.new(1.1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), {Offset = Vector2.new(1, 0)}):Play()
+		end
+
+		local used, ready = false, false
+		local function openNow()
 			if used then return false end
 			used = true
 			H.barOpen = function() return false end
-			if bar.Parent then bar:Destroy() end
+			if bar.Parent then
+				if anim then
+					TW:Create(bar, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0, -70), GroupTransparency = 1}):Play()
+					task.delay(0.25, function() if bar.Parent then bar:Destroy() end end)
+				else
+					bar:Destroy()
+				end
+			end
 			root2.Visible = false
 			toggle2()
 			return true
 		end
-		bind(bar.Activated, function() H.barOpen() end)
+		H.barOpen = openNow
+		bind(hit.Activated, openNow)
+
+		-- gerçek aşamalar: modüller, arayüz, eklentiler, güncelleme denetimi
+		task.spawn(function()
+			local function wait2(t) if anim then task.wait(t) end end
+			setP(0.12, "Koruma modülleri denetleniyor...")
+			wait2(0.25)
+			local nf = #H.fails
+			setP(0.38, nf == 0 and "Modüller tamam" or (nf .. " modül sorunlu (Sistem > Hata Paneli)"))
+			wait2(0.25)
+			setP(0.62, H.m2ok and "Arayüz hazır" or "Arayüz sorunlu")
+			wait2(0.25)
+			local np = 0
+			pcall(function() np = #(H.plugRows and H.plugRows() or {}) end)
+			setP(0.82, np .. " eklenti yüklü")
+			local t0 = os.clock()
+			while bar.Parent and not H.updMsg and os.clock() - t0 < 2.5 do task.wait(0.2) end
+			if not bar.Parent then return end
+			setP(1, nil)
+			ready = true
+			local msg = H.upd and ("Yeni sürüm var: " .. tostring(H.upd.ver) .. " - ") or ""
+			stl.Text = msg .. "Hazır - dokun ya da !open yaz"
+			stl.TextColor3 = (nf > 0) and Color3.fromRGB(255, 190, 60) or Color3.fromRGB(80, 220, 120)
+			if anim then
+				TW:Create(bst, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Transparency = 0.7}):Play()
+			end
+		end)
 		local oldTM = H.toggleMenu
 		H.toggleMenu = function()
 			if H.barOpen() then return end

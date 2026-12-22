@@ -1,11 +1,10 @@
 {
-  "ver": "3.11.0",
-  "date": "2026-12-21",
+  "ver": "3.11.1",
+  "date": "2026-12-22",
   "notes": [
-    "Açılış çubuğu: !open yazana ya da dokunana kadar menü kapalı bekler",
-    "Sohbet komutları ve komut çubuğu (!help)",
-    "Güvenli mod (Safe.lua) ve Loader.lua",
-    "Yeni sekmeler: Sistem, Profiller, Uyarılar, Tehlike",
-    "Oyuncu notları, risk geçmişi, yer imi sunucu bağlantısı"
+    "Açılış çubuğu yenilendi (gerçek aşamalar, parlayan ilerleme)",
+    "Araç Kumanda Paneli: ileri/geri/sol/sağ/yukarı/aşağı",
+    "Anti korumaları Vehicle Fly aracını etkisiz bırakmaz",
+    "Eklentiler: AI talimatı kopyala, izin sorma ayarı"
   ]
 }
