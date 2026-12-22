@@ -60,7 +60,7 @@ local CFG = {
 	susSplit  = 12,   -- baş ile gövde arası bu kadar açılırsa "gövde ayrık"
 	esyaR     = 20,   -- Eşya.anti: bu yarıçaptaki yeni parçalar izlenir
 	esyaTrig  = 6,    -- Eşya.anti: 2 sn içinde bu kadar yeni parça = spam
-	devParts  = 140,  -- Dev/Lag anti: bir karakterde bu kadar parçadan fazlası "ağır"
+	devParts  = 220,  -- Dev/Lag anti: bir karakterde bu kadar parçadan fazlası "ağır"
 	devFps    = 20,   -- Dev/Lag anti: FPS bunun altına düşerse kalkan
 	fireRate  = 12,   -- Ateş anti: 1 sn içinde bu kadar yeni efekt = spam
 	tpTries   = 3,    -- doğrulamalı ışınlanma: deneme sayısı
@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.1"
+H.VER = "3.11.2"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3916,6 +3916,12 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.2", "2026-12-22", {
+		"Kaybolan oyuncular: Lag kalkanı grafik kalitesini en düşüğe çekiyordu (uzaktaki oyuncuları yok ediyordu) - kaldırıldı; gizleme eşikleri yükseltildi",
+		"Tehlike sekmesi: Kayıp Oyuncu Teşhisi (kim neden görünmüyor) ve Gizlemeleri Kaldır düğmesi",
+		"Vehicle Fly: arabaya binmeden de yakındaki aracı otomatik hedefler; kumanda panelinde hedef adı ve En Yakın Aracı Seç düğmesi",
+		"Açılış çubuğu sadeleştirildi; Menü 2 başlık/dock vurguları",
+	}},
 	{"3.11.1", "2026-12-21", {
 		"Açılış çubuğu yenilendi: gerçek aşamalar (modül, arayüz, eklenti, güncelleme), parlayan ilerleme çizgisi, kayarak giriş/çıkış, sürüm ve durum rengi",
 		"Araç Kumanda Paneli: Vehicle Fly açıkken ileri/geri/sol/sağ/yukarı/aşağı/dur ve hız düğmeleri (Vehicle sayfasından kapatılır)",
@@ -6786,11 +6792,6 @@ H.safe("araclar", function()
 					if low >= 3 and not H.dev.shield and #Players:GetPlayers() > 1 then
 						H.dev.shield = true
 						flag("devlaganti", "FPS düştü: lag kalkanı açıldı")
-						pcall(function()
-							local rs = settings().Rendering
-							H.dev.q = H.dev.q or rs.QualityLevel
-							rs.QualityLevel = Enum.QualityLevel.Level01
-						end)
 					elseif H.dev.shield and high >= 6 then
 						H.dev.shield = false
 						if H.dev.q then pcall(function() settings().Rendering.QualityLevel = H.dev.q end) H.dev.q = nil end
@@ -6810,7 +6811,7 @@ H.safe("araclar", function()
 						local okS, size = pcall(function() return d.char:GetExtentsSize() end)
 						if okS and d.root and size.Y > CFG.giantY and os.clock() > (H.calmAfter or 0) then giant = true end
 						local heavy = n > CFG.devParts or nfx > 40 or giant
-						if not heavy and H.dev.shield and i <= 3 and n > 60 then heavy = true end
+						if not heavy and H.dev.shield and i <= 3 and n > 150 then heavy = true end
 						if heavy then
 							keep[p] = true
 							if not H.dev.heavy[p] then
@@ -8070,9 +8071,39 @@ H.safe("araclar", function()
 		local function dropAllCons() for r in pairs(V.cons) do dropCon(r) end end
 		V.dropAll = dropAllCons
 		local cur = Vector3.zero
+		V.pickT = 0
+		-- koltuğa oturmadan da uçmak için: yakındaki en uygun aracı hedef seç
+		function H.vehPick(force)
+			local r = root()
+			if not r or (not force and os.clock() - V.pickT < 1) then return false end
+			V.pickT = os.clock()
+			local best, bd
+			for seat in pairs(V.seats) do
+				if seat.Parent and seat.AssemblyRootPart and not seat.AssemblyRootPart.Anchored then
+					local occ = seat.Occupant
+					local foreign = occ ~= nil and occ.Parent ~= lp.Character
+					if not foreign then
+						local d = (seat.Position - r.Position).Magnitude
+						if d < 250 and (not bd or d < bd) then best, bd = seat, d end
+					end
+				end
+			end
+			if best then
+				remember(best)
+				toast(("Araç hedeflendi: %s (%d stud)"):format(modelOf(best).Name, bd))
+				return true
+			end
+			return false
+		end
+		function H.vehTarget()
+			local act = active()
+			local e = act[#act]
+			return e and e.model and e.model.Name or nil
+		end
 		local function step(dt)
 			local h = hum()
 			if h and h.SeatPart then remember(h.SeatPart) end
+			if S.vfly and #V.list == 0 then H.vehPick(false) end
 			if not (S.vfly or S.vhold or S.vspin) then
 				cur = Vector3.zero
 				if next(V.cons) then dropAllCons() end
@@ -9149,7 +9180,7 @@ H.safe("araclar", function()
 			pf.Name = "_AM_VPanel"
 			pf.AnchorPoint = Vector2.new(1, 1)
 			pf.Position = UDim2.new(1, -12, 1, -90)
-			pf.Size = UDim2.fromOffset(176, 226)
+			pf.Size = UDim2.fromOffset(176, 256)
 			pf.BackgroundColor3 = C_BG
 			pf.BackgroundTransparency = 0.12
 			pf.Active = true
@@ -9160,7 +9191,7 @@ H.safe("araclar", function()
 			local sc = Instance.new("UIScale")
 			sc.Name = "_AM_BS"
 			sc.Parent = pf
-			local grip = mkLab(pf, "ARAÇ KUMANDA  (sürükle)", 10, true, GRAY, UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 14))
+			local grip = mkLab(pf, "ARAC: yok", 10, true, GRAY, UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 14))
 			grip.TextXAlignment = Enum.TextXAlignment.Center
 			grip.Active = true
 			grip.ZIndex = 21
@@ -9193,10 +9224,12 @@ H.safe("araclar", function()
 			end
 			pb("HIZ -", 6, 196, 80, 24, function() spd(0.8) end, function() end, C_BTN)
 			pb("HIZ +", 90, 196, 80, 24, function() spd(1.25) end, function() end, C_BTN)
+			pb("EN YAKIN ARACI SEC", 6, 224, 164, 26, function() if not H.vehPick(true) then toast("250 stud içinde uygun araç yok") end end, function() end, Color3.fromRGB(70, 110, 80))
 			task.spawn(function()
 				while alive do
 					task.wait(0.3)
 					local want = S.vfly and not UI.novp
+					if want then local tn = H.vehTarget and H.vehTarget() grip.Text = "ARAC: " .. (tn or "yok") end
 					if pf.Visible ~= (want and true or false) then
 						pf.Visible = want and true or false
 						if not want then H.vin.f, H.vin.r = 0, 0 end
@@ -10629,6 +10662,90 @@ H.safe("araclar", function()
 		}})
 	end)
 
+	-- v3.11.2: kayıp oyuncu teşhisi
+	H.safe("v3912", function()
+		H.goneBoxes = {}
+		function H.goneText()
+			local L, mr = {}, root()
+			local feats = {}
+			if S.devlaganti then feats[#feats + 1] = "Dev/Lag Anti" end
+			if S.antidev then feats[#feats + 1] = "Anti-Dev Boy" end
+			if S.antilag then feats[#feats + 1] = "Anti-Lag" end
+			if S.esyahide then feats[#feats + 1] = "Eşyaları Gizle" end
+			L[1] = "Oyuncu gizleyebilen açık özellikler: " .. (#feats > 0 and table.concat(feats, ", ") or "yok")
+			L[2] = "Lag kalkanı: " .. ((H.dev and H.dev.shield) and "AÇIK (en ağır 3 avatarı gizler)" or "kapalı")
+			L[3] = ""
+			local ok, bad, total = 0, 0, 0
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					total += 1
+					local why = {}
+					local c = p.Character
+					if not c then
+						why[#why + 1] = "karakteri yok (yeniden doğuyor ya da çıkıyor)"
+					elseif not c.Parent then
+						why[#why + 1] = "karakter workspace'ten ayrılmış (sunucu/akış kaynaklı, menü değil)"
+					else
+						local r = c:FindFirstChild("HumanoidRootPart")
+						if not r then
+							why[#why + 1] = "kök parça yok (akıştan çıkmış, uzakta)"
+						else
+							local d = mr and (r.Position - mr.Position).Magnitude
+							local hid, tot = 0, 0
+							for _, pt in ipairs(c:GetDescendants()) do
+								if pt:IsA("BasePart") then
+									tot += 1
+									if pt.LocalTransparencyModifier >= 0.8 or pt.Transparency >= 0.95 then hid += 1 end
+								end
+							end
+							if tot > 0 and hid >= tot * 0.8 then
+								local by = "bilinmiyor"
+								if H.dev and H.dev.heavy[p] then by = "Dev/Lag Anti gizledi"
+								elseif H.isIG and H.isIG(p) then by = "Yoksay listesinde"
+								elseif S.antidev then by = "Anti-Dev Boy olabilir"
+								elseif H.esya then by = "oyunun kendisi ya da başka eklenti" end
+								why[#why + 1] = ("görünmez (%d/%d parça saydam) -> %s"):format(hid, tot, by)
+							end
+							if d and d > 400 then why[#why + 1] = ("çok uzakta (%d stud)"):format(d) end
+						end
+					end
+					if #why > 0 then
+						bad += 1
+						L[#L + 1] = p.Name .. ": " .. table.concat(why, "; ")
+					else
+						ok += 1
+					end
+				end
+			end
+			L[3] = ("Görünür/normal: %d · sorunlu: %d · toplam: %d"):format(ok, bad, total)
+			return table.concat(L, "\n")
+		end
+		function H.goneFix()
+			if H.devRestoreAll then pcall(H.devRestoreAll) end
+			for _, k in ipairs({"devlaganti", "antidev", "antilag"}) do
+				if S[k] and T[k] then pcall(T[k], false) end
+			end
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp and p.Character and not (H.isIG and H.isIG(p)) then
+					for _, d in ipairs(p.Character:GetDescendants()) do
+						if d:IsA("BasePart") and d.LocalTransparencyModifier > 0 then d.LocalTransparencyModifier = 0 end
+					end
+				end
+			end
+			toast("Gizleyen özellikler kapatıldı, avatarlar geri gösterildi")
+			kick(H.goneBoxes)
+		end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Tehlike" then
+				table.insert(pg.cards, {title = "Kayıp Oyuncu Teşhisi", w = 1.5, rows = {
+					{"btn", "Teşhisi Yenile", function() kick(H.goneBoxes) end},
+					{"btn", "Gizlemeleri Kaldır (hepsini göster)", function() H.goneFix() end},
+					{"report", "Kimler neden görünmüyor", function() return H.goneText() end, H.goneBoxes},
+				}})
+			end
+		end
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -11023,6 +11140,16 @@ H.m2ok, H.m2err = pcall(function()
 	})
 	themed(sub, function() sub.TextColor3 = COL.accent end)
 
+	do
+		local hl = mk("Frame", {Name = "HeadLine", Position = UDim2.fromOffset(14, 40), Size = UDim2.new(1, -28, 0, 2), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 2}, root2)
+		corner(hl, 1)
+		local hg = mk("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.6, 0.55), NumberSequenceKeypoint.new(1, 1)})}, hl)
+		themed(hl, function() hl.BackgroundColor3 = COL.accent end)
+		local dotf = mk("Frame", {Position = UDim2.fromOffset(4, 10), Size = UDim2.fromOffset(6, 20), BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 2}, root2)
+		corner(dotf, 3)
+		themed(dotf, function() dotf.BackgroundColor3 = COL.accent end)
+	end
+
 	local search2 = mk("TextBox", {
 		AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -198, 0, 6), Size = UDim2.fromOffset(190, 30),
 		BackgroundColor3 = FIELD, BorderSizePixel = 0, ClearTextOnFocus = false, PlaceholderText = "Ara…",
@@ -11048,7 +11175,8 @@ H.m2ok, H.m2err = pcall(function()
 		BackgroundTransparency = 0.05, BorderSizePixel = 0,
 	}, root2)
 	corner(dock, 22)
-	mk("UIStroke", {Thickness = 1, Color = Color3.fromRGB(70, 70, 82), Transparency = 0.5}, dock)
+	local dst = mk("UIStroke", {Thickness = 1.5, Color = Color3.fromRGB(70, 70, 82), Transparency = 0.35}, dock)
+	themed(dst, function() dst.Color = COL.accent end)
 	local dockLay = mk("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4),
 		VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder,
@@ -11902,13 +12030,13 @@ H.m2ok, H.m2err = pcall(function()
 		root2.Visible, open2.Visible, main.Visible, openB.Visible = false, false, false, false
 		local TW = H.TW
 		local anim = not UI.noanim
-		local bar = Instance.new("CanvasGroup")
+		local bar = Instance.new("Frame")
 		bar.Name = "_AM_StartBar"
 		bar.AnchorPoint = Vector2.new(0.5, 0)
 		bar.Position = UDim2.new(0.5, 0, 0, anim and -70 or 10)
-		bar.Size = UDim2.fromOffset(310, 48)
+		bar.Size = UDim2.fromOffset(math.min(300, math.max(220, gui.AbsoluteSize.X - 24)), 46)
 		bar.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-		bar.BackgroundTransparency = 0.04
+		bar.BackgroundTransparency = 0.02
 		bar.ZIndex = 40
 		bar.Parent = gui
 		corner(bar, 14)
@@ -11939,13 +12067,16 @@ H.m2ok, H.m2err = pcall(function()
 		paint(function() if logo.Parent then logo.BackgroundColor3 = COL.accent end end)
 		local lg = lab("A", 15, true, Color3.fromRGB(20, 20, 24), 10, 8, 28, 28, Enum.TextXAlignment.Center)
 		lg.ZIndex = 43
-		lab("ADMIN MENÜ", 13, true, Color3.new(1, 1, 1), 48, 5, 150, 16)
-		local stl = lab("Başlıyor...", 10, false, Color3.fromRGB(165, 165, 180), 48, 21, 190, 14)
-		local verl = lab("v" .. H.VER, 10, true, Color3.fromRGB(120, 120, 140), 230, 7, 72, 14, Enum.TextXAlignment.Right)
-		local pct = lab("0%", 11, true, Color3.new(1, 1, 1), 250, 21, 52, 14, Enum.TextXAlignment.Right)
+		lab("ADMIN MENÜ", 13, true, Color3.new(1, 1, 1), 48, 5, 120, 16)
+		local stl = lab("Başlıyor...", 10, false, Color3.fromRGB(165, 165, 180), 48, 22, 150, 14)
+		stl.Size = UDim2.new(1, -130, 0, 14)
+		local verl = lab("v" .. H.VER, 10, false, Color3.fromRGB(120, 120, 140), 0, 5, 80, 14, Enum.TextXAlignment.Right)
+		verl.Position = UDim2.new(1, -90, 0, 5)
+		local pct = lab("0%", 12, true, Color3.new(1, 1, 1), 0, 20, 60, 14, Enum.TextXAlignment.Right)
+		pct.Position = UDim2.new(1, -70, 0, 20)
 		-- ilerleme çizgisi
 		local track = Instance.new("Frame")
-		track.Position, track.Size = UDim2.fromOffset(10, 41), UDim2.new(1, -20, 0, 3)
+		track.Position, track.Size = UDim2.new(0, 12, 1, -7), UDim2.new(1, -24, 0, 3)
 		track.BackgroundColor3 = Color3.fromRGB(45, 45, 58)
 		track.BorderSizePixel = 0
 		track.ZIndex = 42
@@ -11991,7 +12122,7 @@ H.m2ok, H.m2err = pcall(function()
 			H.barOpen = function() return false end
 			if bar.Parent then
 				if anim then
-					TW:Create(bar, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0, -70), GroupTransparency = 1}):Play()
+					TW:Create(bar, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(0.5, 0, 0, -70)}):Play()
 					task.delay(0.25, function() if bar.Parent then bar:Destroy() end end)
 				else
 					bar:Destroy()

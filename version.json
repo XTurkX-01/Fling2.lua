@@ -1,10 +1,10 @@
 {
-  "ver": "3.11.1",
+  "ver": "3.11.2",
   "date": "2026-12-22",
   "notes": [
-    "Açılış çubuğu yenilendi (gerçek aşamalar, parlayan ilerleme)",
-    "Araç Kumanda Paneli: ileri/geri/sol/sağ/yukarı/aşağı",
-    "Anti korumaları Vehicle Fly aracını etkisiz bırakmaz",
-    "Eklentiler: AI talimatı kopyala, izin sorma ayarı"
+    "Kaybolan oyuncular: lag kalkanı grafik kalitesini düşürmüyor, eşikler yükseldi",
+    "Kayıp Oyuncu Teşhisi (Tehlike sekmesi)",
+    "Vehicle Fly: yakındaki aracı otomatik hedefler, kumandada hedef adı",
+    "Açılış çubuğu ve Menü 2 görünüm cilası"
   ]
 }
