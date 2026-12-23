@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.6"
+H.VER = "3.11.7"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3927,6 +3927,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.7", "2026-12-23", {
+		"Hatalar sekmesi: Harita Bilgisi - bulunduğun haritanın özet raporu (doğma noktaları, parça sayıları, sınırlar, ana öğeler); kopyala ve dosyaya yaz",
+	}},
 	{"3.11.6", "2026-12-23", {
 		"Akış Yardımcısı: geri dönen ama yüklenmeyen oyuncular için sadece eski konuma değil, etrafına ve 200 stud halkaya da yükleme istiyor; 6 denemeden sonra pes etmiyor",
 		"Acil Onarım: kendi çevrene 5 noktada yükleme isteği gönderiyor",
@@ -11005,6 +11008,100 @@ H.safe("araclar", function()
 				{"report", "Son hatalar (yeni üstte)", function() return H.elogText(nil) end, H.elogBoxes},
 			}},
 		}})
+	end)
+
+	-- v3.11.7: harita bilgi raporu (geometri/script kopyalamaz; sadece özet bilgi)
+	H.safe("v3917", function()
+		local Market = game:GetService("MarketplaceService")
+		H.mapBoxes, H.mapLast = {}, "Henüz oluşturulmadı. 'Raporu Oluştur'a bas."
+		H.mapBusy = false
+		function H.mapMake()
+			if H.mapBusy then toast("Rapor zaten hazırlanıyor") return end
+			H.mapBusy = true
+			task.spawn(function()
+				local ok, err = pcall(function()
+					local name = "?"
+					pcall(function() name = Market:GetProductInfo(game.PlaceId).Name end)
+					local cnt = {part = 0, mesh = 0, model = 0, seat = 0, vseat = 0, light = 0, snd = 0, prompt = 0, click = 0, anch = 0, unanch = 0}
+					local mn, mx = Vector3.new(1e9, 1e9, 1e9), Vector3.new(-1e9, -1e9, -1e9)
+					local spawns = {}
+					local i = 0
+					for _, d in ipairs(workspace:GetDescendants()) do
+						i += 1
+						if i % 2500 == 0 then task.wait() end
+						if d:IsA("BasePart") then
+							cnt.part += 1
+							if d:IsA("MeshPart") then cnt.mesh += 1 end
+							if d.Anchored then cnt.anch += 1 else cnt.unanch += 1 end
+							if d:IsA("SpawnLocation") and #spawns < 30 then spawns[#spawns + 1] = ("%s (%d, %d, %d)"):format(d.Name, d.Position.X, d.Position.Y, d.Position.Z) end
+							if d:IsA("VehicleSeat") then cnt.vseat += 1 elseif d:IsA("Seat") then cnt.seat += 1 end
+							if d.Anchored and d.Size.Magnitude < 2000 then
+								local p = d.Position
+								mn = Vector3.new(math.min(mn.X, p.X), math.min(mn.Y, p.Y), math.min(mn.Z, p.Z))
+								mx = Vector3.new(math.max(mx.X, p.X), math.max(mx.Y, p.Y), math.max(mx.Z, p.Z))
+							end
+						elseif d:IsA("Model") then cnt.model += 1
+						elseif d:IsA("Light") then cnt.light += 1
+						elseif d:IsA("Sound") then cnt.snd += 1
+						elseif d:IsA("ProximityPrompt") then cnt.prompt += 1
+						elseif d:IsA("ClickDetector") then cnt.click += 1 end
+					end
+					local L = {
+						"HARITA BİLGİ RAPORU (özet; harita dosyası değildir)",
+						("Oyun: %s"):format(name),
+						("PlaceId: %s · JobId: %s"):format(tostring(game.PlaceId), tostring(game.JobId)),
+						("Oyuncu: %d / %d"):format(#Players:GetPlayers(), Players.MaxPlayers),
+						("StreamingEnabled: %s · hedef yarıçap: %s"):format(tostring(workspace.StreamingEnabled), tostring(pcall(function() return workspace.StreamingTargetRadius end) and workspace.StreamingTargetRadius or "?")),
+						("Yerçekimi: %.1f · Düşme sınırı Y: %s"):format(workspace.Gravity, tostring(workspace.FallenPartsDestroyHeight)),
+						("Saat: %.1f · Aydınlatma: %s"):format(game:GetService("Lighting").ClockTime, tostring(game:GetService("Lighting").Technology)),
+						("Terrain: %s"):format(workspace.Terrain and "var" or "yok"),
+						"",
+						("Parça %d (MeshPart %d, sabit %d, hareketli %d) · Model %d"):format(cnt.part, cnt.mesh, cnt.anch, cnt.unanch, cnt.model),
+						("Koltuk %d · Araç koltuğu %d · Işık %d · Ses %d"):format(cnt.seat, cnt.vseat, cnt.light, cnt.snd),
+						("ProximityPrompt %d · ClickDetector %d"):format(cnt.prompt, cnt.click),
+					}
+					if mn.X < 1e8 then
+						L[#L + 1] = ("Sabit parça sınırları: (%d,%d,%d) - (%d,%d,%d)"):format(mn.X, mn.Y, mn.Z, mx.X, mx.Y, mx.Z)
+					end
+					L[#L + 1] = ""
+					L[#L + 1] = "Doğma noktaları (" .. #spawns .. "):"
+					for _, s in ipairs(spawns) do L[#L + 1] = "  " .. s end
+					L[#L + 1] = ""
+					L[#L + 1] = "Workspace ana öğeleri (en büyük 25):"
+					local top = {}
+					for _, c in ipairs(workspace:GetChildren()) do
+						if not Players:GetPlayerFromCharacter(c) and c.Name ~= "Camera" then
+							top[#top + 1] = {c.Name, c.ClassName, #c:GetDescendants()}
+						end
+					end
+					table.sort(top, function(a, b) return a[3] > b[3] end)
+					for k = 1, math.min(25, #top) do L[#L + 1] = ("  %s [%s] · %d alt öğe"):format(top[k][1], top[k][2], top[k][3]) end
+					H.mapLast = table.concat(L, "\n")
+				end)
+				if not ok then H.mapLast = "Rapor hatası: " .. tostring(err) end
+				H.mapBusy = false
+				kick(H.mapBoxes)
+				toast("Harita raporu hazır")
+			end)
+		end
+		function H.mapCopy()
+			if typeof(setclipboard) == "function" and pcall(setclipboard, H.mapLast) then toast("Harita raporu kopyalandı")
+			else H.viewer("Harita raporu", H.mapLast) end
+		end
+		function H.mapFile()
+			local fn = "AdminMenu_rip_harita_" .. tostring(game.PlaceId) .. ".txt"
+			if typeof(writefile) == "function" and pcall(writefile, fn, H.mapLast) then toast("Yazıldı: " .. fn) else toast("Dosya yazılamadı") end
+		end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Hatalar" then
+				table.insert(pg.cards, {title = "Harita Bilgisi", w = 1.5, rows = {
+					{"btn", "Raporu Oluştur", function() H.mapMake() end},
+					{"btn", "Kopyala", function() H.mapCopy() end},
+					{"btn", "Dosyaya Yaz", function() H.mapFile() end},
+					{"report", "Rapor", function() return H.mapLast end, H.mapBoxes},
+				}})
+			end
+		end
 	end)
 
 	-- Menü 1 sayfaları
