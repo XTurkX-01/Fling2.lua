@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.8"
+H.VER = "3.11.9"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -271,6 +271,7 @@ function H.collect()
 end
 
 local function save()
+	if H.resetting then return true end
 	return H.write(SAVE_FILE, H.PLACE_ATTR, H.collect())
 end
 
@@ -279,7 +280,7 @@ function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
 		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
-		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", nomark = "boolean", bodyanti = "boolean", reveal = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
+		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", tpwatch = "boolean", flywatch = "boolean", nomark = "boolean", bodyanti = "boolean", reveal = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
@@ -3927,6 +3928,12 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.9", "2026-12-23", {
+		"ESP sekmesi: Yakın Oyuncular - canlı yüklü/yüklenmemiş/görünmez sayacı ve otomatik teşhis kaydı (kim neden kayboldu, hangi özellikler açıktı); kopyalanabilir",
+		"Anti-Teleport ve Uçan Oyuncu Uyarısı (tahmin) - isteğe bağlı",
+		"Vehicle Fly panelinde araç ağ sahipliği göstergesi (executor destekliyorsa)",
+		"Ayarları Sıfırla, Komut Geçmişi, Örnek Eklentiler",
+	}},
 	{"3.11.8", "2026-12-23", {
 		"Araç Bakış Yönü artık Vehicle Fly kapalıyken de çalışır (sadece yönü hizalar, sürüşe karışmaz)",
 		"Eklentiler: oyun içi çok satırlı Kod Editörü (yapıştır, ekle, dene). Eski tek satırlı kutu satır sonlarını siliyordu",
@@ -9305,7 +9312,7 @@ H.safe("araclar", function()
 				while alive do
 					task.wait(0.3)
 					local want = S.vfly and not UI.novp
-					if want then local tn = H.vehTarget and H.vehTarget() grip.Text = "ARAC: " .. (tn or "yok") end
+					if want then local tn = H.vehTarget and H.vehTarget() grip.Text = "ARAC: " .. (tn or "yok") .. (H.vehOwn and H.vehOwn() or "") end
 					if pf.Visible ~= (want and true or false) then
 						pf.Visible = want and true or false
 						if not want then H.vin.f, H.vin.r = 0, 0 end
@@ -11339,6 +11346,220 @@ H.safe("araclar", function()
 				end
 			end
 		end
+	end)
+
+	-- v3.11.9: yakın oyuncu sayacı + otomatik teşhis kaydı, anti-teleport, uçan oyuncu uyarısı, araç sahipliği, sıfırlama, komut geçmişi, örnek eklentiler
+	H.safe("v3919", function()
+		H.dlog, H.nearBoxes, H.nearLines = {}, {}, {}
+		H.ncount = {loaded = 0, miss = 0, inv = 0, near = 0}
+		local function rec(kind, name, detail)
+			local L = H.dlog
+			L[#L + 1] = ("[%s] %s: %s - %s"):format(os.date("%H:%M:%S"), kind, name, detail)
+			if #L > 80 then table.remove(L, 1) end
+		end
+		local function hiders()
+			local t = {}
+			for _, k in ipairs({"esyaanti", "esyahide", "antidev", "devlaganti", "antilag", "antifling", "antifling2", "antibang"}) do
+				if S[k] then t[#t + 1] = k end
+			end
+			if UI.reveal then t[#t + 1] = "reveal" end
+			if UI.bodyanti then t[#t + 1] = "bodyanti" end
+			return #t > 0 and table.concat(t, ",") or "yok"
+		end
+		local prev = {}
+		task.spawn(function()
+			while alive do
+				task.wait(1)
+				local mr = root()
+				local nl, nm, ni, nn = 0, 0, 0, 0
+				local lines = {}
+				local rad = "?"
+				pcall(function() rad = tostring(workspace.StreamingTargetRadius) end)
+				for _, p in ipairs(Players:GetPlayers()) do
+					if p ~= lp then
+						local c = p.Character
+						local pr = c and c:FindFirstChild("HumanoidRootPart")
+						local loaded = pr and pr:IsDescendantOf(workspace) and true or false
+						local inv = false
+						if loaded then
+							local tot, vis = 0, 0
+							for _, d in ipairs(c:GetChildren()) do
+								if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+									tot += 1
+									if d.Transparency < 0.95 then vis += 1 end
+								end
+							end
+							inv = tot >= 4 and vis == 0
+						end
+						local state = loaded and (inv and "inv" or "ok") or "miss"
+						local dist = (loaded and mr) and math.floor((pr.Position - mr.Position).Magnitude) or nil
+						local pv = prev[p]
+						if not pv then pv = {s = state, t = os.clock()} prev[p] = pv end
+						if pv.s ~= state then
+							if state == "miss" then
+								rec("KAYBOLDU", p.Name, ("son mesafe %s stud · akış yarıçapı %s · karakter %s · gizleyen özellikler: %s · bende konum %s"):format(
+									tostring(pv.d), rad, c and (c.Parent and "var" or "workspace dışı") or "yok", hiders(), mr and "var" or "yok"))
+							elseif state == "inv" then
+								rec("GÖRÜNMEZ", p.Name, ("%s stud · gizleyen özellikler: %s (parçalar saydam: büyük ihtimalle oyuncunun kendisi)"):format(tostring(dist), hiders()))
+							elseif pv.s == "miss" then
+								rec("GERİ YÜKLENDİ", p.Name, ("%d sn sonra, %s stud"):format(os.clock() - pv.t, tostring(dist)))
+							end
+							pv.s, pv.t = state, os.clock()
+						end
+						-- anti-teleport
+						if loaded and UI.tpwatch and pv.pos and pv.c == c and (pr.Position - pv.pos).Magnitude > 150 and os.clock() - (pv.tpT or -99) > 10 then
+							pv.tpT = os.clock()
+							rec("IŞINLANMA", p.Name, ("%d stud ani sıçrama"):format((pr.Position - pv.pos).Magnitude))
+							toast("Işınlanma/ani sıçrama: " .. p.Name)
+						end
+						-- uçan oyuncu (tahmin)
+						if loaded and UI.flywatch then
+							local h = c:FindFirstChildOfClass("Humanoid")
+							local air = h and h.FloorMaterial == Enum.Material.Air and not h.Sit and h:GetState() ~= Enum.HumanoidStateType.Climbing
+							if air and math.abs(pr.AssemblyLinearVelocity.Y) < 3 then pv.air = (pv.air or 0) + 1 else pv.air = 0 end
+							if pv.air >= 5 and os.clock() - (pv.flyT or -99) > 30 then
+								pv.flyT = os.clock()
+								rec("HAVADA", p.Name, "5 sn+ havada sabit (uçuyor olabilir, tahmin)")
+								toast("Uçuyor olabilir (tahmin): " .. p.Name)
+							end
+						end
+						pv.pos, pv.c, pv.d = loaded and pr.Position or pv.pos, c, dist or pv.d
+						if loaded then nl += 1 else nm += 1 end
+						if inv then ni += 1 end
+						if dist and dist <= 100 then nn += 1 end
+						local txt
+						if state == "ok" then txt = ("yüklü · %s stud"):format(tostring(dist))
+						elseif state == "inv" then txt = ("GÖRÜNMEZ (parçalar saydam) · %s stud"):format(tostring(dist))
+						else txt = ("YÜKLENMEMİŞ · %d sn · son %s stud"):format(os.clock() - pv.t, tostring(pv.d)) end
+						lines[#lines + 1] = {dist or 99999, p.Name .. ": " .. txt}
+					end
+				end
+				for p in pairs(prev) do if not p.Parent then prev[p] = nil end end
+				H.ncount = {loaded = nl, miss = nm, inv = ni, near = nn}
+				table.sort(lines, function(a, b) return a[1] < b[1] end)
+				local out = {}
+				for i, l in ipairs(lines) do if i <= 40 then out[#out + 1] = l[2] end end
+				H.nearLines = out
+				kick(H.nearBoxes)
+			end
+		end)
+		function H.nearText()
+			local c = H.ncount
+			local L = {("Yüklü %d · yüklenmemiş %d · görünmez %d · 100 stud içinde %d"):format(c.loaded, c.miss, c.inv, c.near), ("Gizleyen özellikler: %s"):format(hiders()), ""}
+			for _, l in ipairs(H.nearLines) do L[#L + 1] = l end
+			return table.concat(L, "\n")
+		end
+		function H.dlogText()
+			if #H.dlog == 0 then return "Olay yok. Biri kaybolunca burada nedeni yazar." end
+			local L = {}
+			for i = #H.dlog, 1, -1 do L[#L + 1] = H.dlog[i] if #L >= 50 then break end end
+			return table.concat(L, "\n")
+		end
+		local function tw() return "Anti-Teleport: " .. (UI.tpwatch and "açık" or "kapalı") end
+		local function fw() return "Uçan Oyuncu Uyarısı: " .. (UI.flywatch and "açık (tahmin)" or "kapalı") end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "ESP" then
+				table.insert(pg.cards, {title = "Yakın Oyuncular", w = 1.6, rows = {
+					{"report", "Canlı durum", function() return H.nearText() end, H.nearBoxes},
+					{"btn", tw, function() UI.tpwatch = (not UI.tpwatch) or nil dirty = true return tw() end},
+					{"btn", fw, function() UI.flywatch = (not UI.flywatch) or nil dirty = true return fw() end},
+					{"btn", "Teşhis Kaydını Kopyala", function()
+						local t = H.nearText() .. "\n\n--- OLAYLAR ---\n" .. H.dlogText()
+						if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Teşhis kaydı kopyalandı") else H.viewer("Teşhis kaydı", t) end
+					end},
+					{"btn", "Olay Kaydını Göster", function() H.viewer("Olaylar", H.dlogText()) end},
+					{"btn", "Kaydı Temizle", function() H.dlog = {} toast("Olay kaydı temizlendi") end},
+				}})
+			end
+		end
+
+		-- araç ağ sahipliği
+		function H.vehOwn()
+			local V = H.veh
+			local e = V and V.list[#V.list]
+			local r = e and e.seat.AssemblyRootPart
+			if not r or typeof(isnetworkowner) ~= "function" then return "" end
+			local ok, o = pcall(isnetworkowner, r)
+			if not ok then return "" end
+			return o and " [sahip: sen]" or " [sahip: başkası, sadece sen görürsün]"
+		end
+
+		-- ayar sıfırlama
+		H.rstArm = false
+		function H.settingsReset()
+			if not H.rstArm then
+				H.rstArm = true
+				task.delay(5, function() H.rstArm = false end)
+				toast("Tüm ayarlar silinecek: 5 sn içinde tekrar bas")
+				return
+			end
+			H.rstArm = false
+			H.resetting = true
+			H.write(SAVE_FILE, H.PLACE_ATTR, {})
+			toast("Ayarlar sıfırlandı. Menüyü yeniden çalıştır")
+		end
+
+		-- komut geçmişi
+		H.cmdHist = {}
+		do
+			local oldCmd = H.cmd
+			if oldCmd then
+				H.cmd = function(line)
+					table.insert(H.cmdHist, 1, tostring(line))
+					if #H.cmdHist > 30 then table.remove(H.cmdHist) end
+					return oldCmd(line)
+				end
+			end
+		end
+
+		-- örnek eklentiler
+		H.EX = {
+			{"Koordinat", [==[local AM = ...
+local s = AM.page("Koordinat")
+AM.button(s, "Konumumu göster", function()
+	local r = AM.root()
+	if r then
+		AM.toast(string.format("X %d  Y %d  Z %d", r.Position.X, r.Position.Y, r.Position.Z))
+	else
+		AM.toast("Karakter yok")
+	end
+end)]==]},
+			{"Yakin Sayac", [==[local AM = ...
+local s = AM.page("Yakın Sayaç")
+AM.button(s, "100 stud içindekiler", function()
+	local r = AM.root()
+	if not r then return AM.toast("Karakter yok") end
+	local n = 0
+	for _, p in ipairs(AM.players()) do
+		local c = p.Character
+		local pr = c and c:FindFirstChild("HumanoidRootPart")
+		if pr and (pr.Position - r.Position).Magnitude <= 100 then n += 1 end
+	end
+	AM.toast("Yakında " .. n .. " oyuncu var")
+end)]==]},
+			{"Hiz Ayari", [==[local AM = ...
+local s = AM.page("Hız Ayarı")
+AM.stepper(s, "Yürüme hızı", 16, 16, 100, 12, function(v)
+	local h = AM.hum()
+	if h then h.WalkSpeed = v end
+end)]==]},
+		}
+		H.exI = 1
+		function H.exText() return "Örnek eklenti: " .. H.EX[H.exI][1] end
+		function H.exCycle() H.exI = (H.exI % #H.EX) + 1 return H.exText() end
+		function H.exInstall() local e = H.EX[H.exI] if H.libInstall then H.libInstall(e[1], e[2]) if H.plugBoxes then kick(H.plugBoxes) end end end
+
+		local function addRow(page, title, row)
+			for _, pg in ipairs(H.TOOLS2) do
+				if pg.page == page then
+					for _, c in ipairs(pg.cards) do if c.title == title then c.rows[#c.rows + 1] = row end end
+				end
+			end
+		end
+		addRow("Sistem", "Yedek", {"btn", "Ayarları Sıfırla (2 basış)", function() H.settingsReset() end})
+		addRow("Uyarılar", "Ölçüm & Komut", {"btn", "Komut Geçmişi", function() H.viewer("Komut geçmişi", #H.cmdHist > 0 and table.concat(H.cmdHist, "\n") or "Henüz komut yok") end})
+		addRow("Eklentiler", "Ekle", {"btn", function() return H.exText() end, function() return H.exCycle() end})
+		addRow("Eklentiler", "Ekle", {"btn", "Örnek Eklentiyi Ekle", function() H.exInstall() end})
 	end)
 
 	-- Menü 1 sayfaları

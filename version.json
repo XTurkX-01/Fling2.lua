@@ -1,9 +1,9 @@
 {
-  "ver": "3.11.8",
+  "ver": "3.11.9",
   "date": "2026-12-22",
   "notes": [
-    "Araç bakış yönü bağımsız çalışır",
-    "Oyun içi kod editörü",
-    "Araç tanılama, hızlı işlem, not dışa aktarma"
+    "Yakın oyuncu sayacı ve teşhis kaydı",
+    "Anti-Teleport, uçan oyuncu uyarısı",
+    "Araç sahipliği, ayar sıfırlama, komut geçmişi, örnek eklentiler"
   ]
 }
