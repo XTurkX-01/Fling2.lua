@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.7"
+H.VER = "3.11.8"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3927,6 +3927,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.8", "2026-12-23", {
+		"Araç Bakış Yönü artık Vehicle Fly kapalıyken de çalışır (sadece yönü hizalar, sürüşe karışmaz)",
+		"Eklentiler: oyun içi çok satırlı Kod Editörü (yapıştır, ekle, dene). Eski tek satırlı kutu satır sonlarını siliyordu",
+		"Araç Tanılama, Oyuncu Hızlı İşlem (Tarama sekmesi), Notları dışa/içe aktar",
+	}},
 	{"3.11.7", "2026-12-23", {
 		"Hatalar sekmesi: Harita Bilgisi - bulunduğun haritanın özet raporu (doğma noktaları, parça sayıları, sınırlar, ana öğeler); kopyala ve dosyaya yaz",
 	}},
@@ -8159,7 +8164,7 @@ H.safe("araclar", function()
 			local h = hum()
 			if h and h.SeatPart then remember(h.SeatPart) end
 			if S.vfly and #V.list == 0 then H.vehPick(false) end
-			if not (S.vfly or S.vhold or S.vspin) then
+			if not (S.vfly or S.vhold or S.vspin or S.vaim) then
 				cur = Vector3.zero
 				if next(V.cons) then dropAllCons() end
 				return
@@ -8211,6 +8216,7 @@ H.safe("araclar", function()
 					if S.vfly then
 						used[root0] = true
 						local c = conOf(root0, e.seat)
+						c.lv.Enabled = true
 						c.lv.VectorVelocity = cur
 						local sc = e.seat.CFrame
 						local dir
@@ -8231,7 +8237,22 @@ H.safe("araclar", function()
 							local rel = sc:ToObjectSpace(root0.CFrame)
 							c.ao.CFrame = (CFrame.lookAt(sc.Position, sc.Position + dir) * rel).Rotation
 						end
-					elseif S.vhold then
+					elseif S.vaim then
+						-- sadece bakış yönü: sürüşe karışma, yalnızca yön hizala (eğim yok)
+						used[root0] = true
+						local c = conOf(root0, e.seat)
+						c.lv.Enabled = false
+						local sc = e.seat.CFrame
+						local fl = Vector3.new(look.X, 0, look.Z)
+						if fl.Magnitude > 0.05 and not S.vspin then
+							c.ao.Enabled = true
+							local rel = sc:ToObjectSpace(root0.CFrame)
+							c.ao.CFrame = (CFrame.lookAt(sc.Position, sc.Position + fl.Unit) * rel).Rotation
+						else
+							c.ao.Enabled = false
+						end
+					end
+					if S.vhold and not S.vfly then
 						local v = root0.AssemblyLinearVelocity
 						if v.Y < -3 then
 							rpv.FilterDescendantsInstances = {e.model, lp.Character}
@@ -11100,6 +11121,222 @@ H.safe("araclar", function()
 					{"btn", "Dosyaya Yaz", function() H.mapFile() end},
 					{"report", "Rapor", function() return H.mapLast end, H.mapBoxes},
 				}})
+			end
+		end
+	end)
+
+	-- v3.11.8: kod editörü, araç tanılama, oyuncu hızlı işlem, not dışa aktarma
+	H.safe("v3918", function()
+		local WHITE, GRAY = Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165)
+		local mkLab = H.mkLab
+		local function trim3(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+		-- Oyun içi eklenti kod editörü (çok satırlı)
+		H.ed = {name = "", code = ""}
+		function H.codeEditor()
+			local old = gui:FindFirstChild("_AM_Editor")
+			if old then old:Destroy() end
+			local f = Instance.new("Frame")
+			f.Name = "_AM_Editor"
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			f.Position = UDim2.fromScale(0.5, 0.5)
+			f.Size = UDim2.new(0.94, 0, 0.8, 0)
+			f.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+			f.ZIndex = 60
+			f.Active = true
+			f.Parent = gui
+			corner(f, 12)
+			local cs = Instance.new("UISizeConstraint")
+			cs.MaxSize = Vector2.new(620, 520)
+			cs.Parent = f
+			local head = mkLab(f, "Eklenti Kod Editörü  (sürükle)", 13, true, WHITE, UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 20))
+			head.ZIndex = 61
+			head.Active = true
+			makeDrag(head, f)
+			local nm = Instance.new("TextBox")
+			nm.Position, nm.Size = UDim2.fromOffset(10, 32), UDim2.new(1, -20, 0, 30)
+			nm.BackgroundColor3 = Color3.fromRGB(34, 34, 43)
+			nm.TextColor3, nm.PlaceholderColor3 = WHITE, GRAY
+			nm.PlaceholderText = "Eklenti adı"
+			nm.Font, nm.TextSize, nm.ClearTextOnFocus = Enum.Font.GothamBold, 13, false
+			nm.Text = H.ed.name
+			nm.ZIndex = 61
+			nm.Parent = f
+			corner(nm, 8)
+			local sf = Instance.new("ScrollingFrame")
+			sf.Position, sf.Size = UDim2.fromOffset(10, 68), UDim2.new(1, -20, 1, -140)
+			sf.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+			sf.BorderSizePixel = 0
+			sf.ScrollBarThickness = 6
+			sf.CanvasSize = UDim2.new()
+			sf.AutomaticCanvasSize = Enum.AutomaticSize.Y
+			sf.ZIndex = 61
+			sf.Parent = f
+			corner(sf, 8)
+			local tb = Instance.new("TextBox")
+			tb.Position, tb.Size = UDim2.fromOffset(6, 4), UDim2.new(1, -14, 0, 200)
+			tb.AutomaticSize = Enum.AutomaticSize.Y
+			tb.BackgroundTransparency = 1
+			tb.MultiLine, tb.TextWrapped, tb.ClearTextOnFocus = true, true, false
+			tb.TextXAlignment, tb.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
+			tb.Font, tb.TextSize, tb.TextColor3 = Enum.Font.Code, 12, Color3.fromRGB(220, 235, 255)
+			tb.PlaceholderText = "Kodu buraya yapıştır (satırlar korunur)"
+			tb.PlaceholderColor3 = GRAY
+			tb.Text = H.ed.code
+			tb.ZIndex = 62
+			tb.Parent = sf
+			local function save() H.ed.name, H.ed.code = nm.Text, tb.Text end
+			bind(tb.FocusLost, save)
+			bind(nm.FocusLost, save)
+			local info = mkLab(f, "", 11, false, GRAY, UDim2.new(0, 12, 1, -70), UDim2.new(1, -24, 0, 14))
+			info.ZIndex = 61
+			local function setInfo() info.Text = ("%d karakter · %d satır"):format(#tb.Text, select(2, tb.Text:gsub("\n", "\n")) + 1) end
+			bind(tb:GetPropertyChangedSignal("Text"), setInfo)
+			setInfo()
+			local function b(txt, i, n, cb, col)
+				local x = Instance.new("TextButton")
+				local w = 1 / n
+				x.Position, x.Size = UDim2.new(w * (i - 1), (i == 1) and 10 or 3, 1, -48), UDim2.new(w, (i == 1 or i == n) and -13 or -6, 0, 38)
+				x.Font, x.TextSize, x.Text, x.TextColor3 = Enum.Font.GothamBold, 11, txt, WHITE
+				x.BackgroundColor3 = col or Color3.fromRGB(60, 60, 75)
+				x.AutoButtonColor = false
+				x.ZIndex = 61
+				x.Parent = f
+				corner(x, 8)
+				bind(x.Activated, function() save() cb() end)
+			end
+			b("YAPIŞTIR", 1, 5, function()
+				if typeof(getclipboard) == "function" then
+					local ok, t = pcall(getclipboard)
+					if ok and type(t) == "string" then tb.Text = t H.ed.code = t return end
+				end
+				toast("Bu executor panoyu okuyamıyor: kutuya uzun basıp yapıştır")
+			end)
+			b("EKLE", 2, 5, function()
+				local n, c = trim3(nm.Text), tb.Text
+				if n == "" or trim3(c) == "" then toast("Ad ve kod gerekli") return end
+				if H.libInstall then H.libInstall(n, c) if H.plugBoxes then kick(H.plugBoxes) end end
+			end, Color3.fromRGB(60, 150, 90))
+			b("DENE", 3, 5, function()
+				local fn, e = loadstring(tb.Text)
+				if not fn then toast("Derleme hatası: " .. tostring(e):sub(1, 70)) return end
+				local ok, e2 = pcall(fn)
+				toast(ok and "Çalıştı (kaydedilmedi)" or ("Hata: " .. tostring(e2):sub(1, 70)))
+			end, Color3.fromRGB(70, 110, 170))
+			b("TEMİZLE", 4, 5, function() tb.Text, nm.Text, H.ed.code, H.ed.name = "", "", "", "" end)
+			b("KAPAT", 5, 5, function() f:Destroy() end, Color3.fromRGB(150, 60, 60))
+		end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Eklentiler" then
+				for _, c in ipairs(pg.cards) do
+					if c.title == "Ekle" then
+						table.insert(c.rows, 1, {"btn", "KOD EDİTÖRÜ AÇ (oyun içinde yaz/yapıştır)", function() H.codeEditor() end})
+					end
+				end
+			end
+		end
+
+		-- Araç tanılama
+		function H.vehDiag()
+			local V = H.veh
+			if not V then return "Araç modülü yüklenmedi" end
+			local L = {}
+			L[#L + 1] = "Açık: vfly=" .. tostring(S.vfly) .. " vaim=" .. tostring(S.vaim) .. " vnoclip=" .. tostring(S.vnoclip) .. " vspin=" .. tostring(S.vspin) .. " vhold=" .. tostring(S.vhold)
+			L[#L + 1] = "Hız ayarı: " .. tostring(CFG.vflySpeed) .. " · spin: " .. tostring(CFG.vspinPow)
+			L[#L + 1] = "Hata: " .. tostring(V.err or "yok")
+			local ns = 0
+			for seat in pairs(V.seats) do if seat.Parent then ns += 1 end end
+			L[#L + 1] = "Bilinen koltuk: " .. ns .. " · hafızadaki araç: " .. #V.list
+			local nc = 0
+			for _ in pairs(V.cons) do nc += 1 end
+			L[#L + 1] = "Aktif kontrol: " .. nc .. " · spin duraklatıldı: " .. tostring(V.spinPaused or false)
+			L[#L + 1] = "Kontrol modülü: " .. (V.pm == nil and "henüz denenmedi" or (V.pm and "tamam" or "okunamadı (MoveDirection kullanılır)"))
+			local h = hum()
+			L[#L + 1] = "Oturduğum koltuk: " .. (h and h.SeatPart and h.SeatPart.Name or "yok")
+			for i, e in ipairs(V.list) do
+				local r = e.seat.AssemblyRootPart
+				L[#L + 1] = ("  [%d] %s · kök %s · %s"):format(i, e.model.Name, r and "var" or "YOK", (r and r.Anchored) and "SABİT (kontrol edilemez)" or "hareketli")
+			end
+			return table.concat(L, "\n")
+		end
+		for _, pg in ipairs(H.TOOLS) do
+			if pg.page == "Vehicle" then
+				for _, c in ipairs(pg.cards) do
+					if c.title == "Araç Araçları" then
+						c.rows[#c.rows + 1] = {"btn", "Araç Tanılama (hata listesi)", function() H.viewer("Araç tanılama", H.vehDiag()) end}
+						c.rows[#c.rows + 1] = {"btn", "Araç Tanılamayı Kopyala", function()
+							local t = H.vehDiag()
+							if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Kopyalandı") else H.viewer("Araç tanılama", t) end
+						end}
+					end
+				end
+			end
+		end
+
+		-- Oyuncu hızlı işlem
+		H.qaName = ""
+		local function qaFind()
+			local q = trim3(H.qaName):lower()
+			if q == "" then toast("Önce oyuncu adı yaz") return nil end
+			local best
+			for _, p in ipairs(Players:GetPlayers()) do
+				local a, d = p.Name:lower(), p.DisplayName:lower()
+				if a == q or d == q then return p end
+				if not best and (a:find(q, 1, true) or d:find(q, 1, true)) then best = p end
+			end
+			if not best then toast("Oyuncu bulunamadı: " .. q) end
+			return best
+		end
+		local qaCard = {title = "Oyuncu Hızlı İşlem", rows = {
+			{"box", "Oyuncu adı (kısaltılabilir)", function() return H.qaName end, function(t) H.qaName = t end},
+			{"btn", "Işınlan", function() local p = qaFind() if p then H.tpToPlayer(p) end end},
+			{"btn", "ESP ile İşaretle / Kaldır", function()
+				local p = qaFind()
+				if p then H.espSel[p] = (not H.espSel[p]) or nil toast(p.Name .. (H.espSel[p] and ": işaretlendi" or ": işaret kalktı")) end
+			end},
+			{"btn", "Orbit Hedefi Yap", function() local p = qaFind() if p then H.orbP = p toast("Orbit hedefi: " .. p.Name) end end},
+			{"btn", "Not / Etiket Ekle", function() local p = qaFind() if p then H.notePanel(p.Name) end end},
+			{"btn", "Kullanıcı Adı + ID Kopyala", function()
+				local p = qaFind()
+				if p then
+					local t = p.Name .. " (" .. p.DisplayName .. ") " .. p.UserId
+					if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Kopyalandı: " .. t) else H.viewer("Oyuncu", t) end
+				end
+			end},
+		}}
+		for _, lst in ipairs({H.TOOLS, H.TOOLS2}) do
+			for _, pg in ipairs(lst) do
+				if pg.page == "Tarama" then pg.cards[#pg.cards + 1] = qaCard end
+			end
+		end
+
+		-- Notları dışa/içe aktar
+		function H.notesExport()
+			local ok, j = pcall(HttpService.JSONEncode, HttpService, UI.notes)
+			if not ok then toast("Dışa aktarılamadı") return end
+			if typeof(setclipboard) == "function" and pcall(setclipboard, j) then toast("Notlar panoya kopyalandı") else H.viewer("Notlar (JSON)", j) end
+			if typeof(writefile) == "function" then pcall(writefile, "AdminMenu_rip_notlar.json", j) end
+		end
+		H.noteImp = ""
+		function H.notesImport()
+			local ok, d = pcall(HttpService.JSONDecode, HttpService, trim3(H.noteImp))
+			if not ok or type(d) ~= "table" then toast("Geçersiz not verisi") return end
+			local n = 0
+			for k, v in pairs(d) do
+				if type(k) == "string" and type(v) == "table" then UI.notes[k:lower()] = {g = tostring(v.g or "yok"), m = tostring(v.m or ""):sub(1, 200), n = tostring(v.n or k)} n += 1 end
+			end
+			dirty = true
+			toast(n .. " not içe aktarıldı")
+		end
+		for _, pg in ipairs(H.TOOLS2) do
+			if pg.page == "Tehlike" then
+				for _, c in ipairs(pg.cards) do
+					if c.title == "Notlar" then
+						c.rows[#c.rows + 1] = {"btn", "Notları Dışa Aktar (pano + dosya)", function() H.notesExport() end}
+						c.rows[#c.rows + 1] = {"box", "İçe aktarılacak not verisi", function() return H.noteImp end, function(t) H.noteImp = t end}
+						c.rows[#c.rows + 1] = {"btn", "Kutudan İçe Aktar", function() H.notesImport() end}
+					end
+				end
 			end
 		end
 	end)
