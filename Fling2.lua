@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.5"
+H.VER = "3.11.6"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3927,6 +3927,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.6", "2026-12-23", {
+		"Akış Yardımcısı: geri dönen ama yüklenmeyen oyuncular için sadece eski konuma değil, etrafına ve 200 stud halkaya da yükleme istiyor; 6 denemeden sonra pes etmiyor",
+		"Acil Onarım: kendi çevrene 5 noktada yükleme isteği gönderiyor",
+	}},
 	{"3.11.5", "2026-12-23", {
 		"Anti-Dev Boy hatası: yüklenirken/dağılmışken bir an 'dev' ölçülen oyuncu saydam kalıyor ve geri dönmüyordu. Artık ~2 sn üst üste dev olmalı ve dev olmaktan çıkınca anında geri görünür",
 	}},
@@ -6473,10 +6477,18 @@ H.safe("araclar", function()
 						local name = p.DisplayName
 						local shown = false
 						if sn and not sn.ok and sn.pos then
-							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 2 and (sn.reqN or 0) < 6 then
+							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 2 and ((sn.reqN or 0) < 9 or now - (sn.reqT or 0) > 15) then
 								sn.reqT, sn.reqN = now, (sn.reqN or 0) + 1
 								reqCount += 1
-								local pos = sn.pos
+								-- oyuncu son konumdan ayrılmış olabilir: sırayla son konum / etrafım / 200 stud halka dene
+								local pos, k = sn.pos, sn.reqN or 1
+								if mr then
+									if k % 3 == 0 then pos = mr.Position
+									elseif k % 3 == 2 then
+										local a = k * 2.1
+										pos = mr.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * 200
+									end
+								end
 								task.spawn(function() H.streamReq(pos, 2) end)
 							end
 							local age = now - (sn.miss or now)
@@ -10801,6 +10813,12 @@ H.safe("araclar", function()
 				end
 			end
 			local asked = 0
+			local mr0 = root()
+			if workspace.StreamingEnabled and mr0 then
+				for _, off in ipairs({Vector3.zero, Vector3.new(200, 0, 0), Vector3.new(-200, 0, 0), Vector3.new(0, 0, 200), Vector3.new(0, 0, -200)}) do
+					pcall(function() lp:RequestStreamAroundAsync(mr0.Position + off, 1) end)
+				end
+			end
 			if workspace.StreamingEnabled then
 				for _, p in ipairs(Players:GetPlayers()) do
 					local sn = H.seen and H.seen[p]
