@@ -1,9 +1,7 @@
 {
-  "ver": "3.11.4",
+  "ver": "3.11.5",
   "date": "2026-12-22",
   "notes": [
-    "Avatar gizleyen özellikler kaldırıldı",
-    "Hatalar ve ESP sekmeleri",
-    "Vücut Anti, Görünmezleri Göster"
+    "Anti-Dev Boy: geçici dev ölçülen oyuncular artık saydam kalmaz"
   ]
 }

@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.4"
+H.VER = "3.11.5"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -376,6 +376,7 @@ local function scan(p)
 		parts = parts, fx = fx, snd = snd, joints = joints, char = c,
 		root = c and c:FindFirstChild("HumanoidRootPart"),
 		giant = old and old.giant or false,
+		gn = old and old.gn or 0,
 	}
 	if c and (not old or old.char ~= c) then
 		bind(c.DescendantAdded, function(x)
@@ -3791,12 +3792,22 @@ task.spawn(function()
 				if d.char then
 					if S.antidev then
 						local okS, size = pcall(function() return d.char:GetExtentsSize() end)
-						d.giant = okS and size.Y > CFG.giantY
-						if d.giant then
+						-- yükleniyor/dağılmış karakter tek ölçümde dev sayılmasın: yaklaşık 2 sn üst üste dev olmalı
+						local big = okS and size.Y > CFG.giantY and d.root ~= nil and d.char:FindFirstChildOfClass("Humanoid") ~= nil
+						d.gn = big and ((d.gn or 0) + 1) or 0
+						local g = d.gn >= 4
+						if g then
 							for _, part in ipairs(d.parts) do
 								if part.Parent then part.LocalTransparencyModifier = 0.85 dimmed[part] = true end
 							end
+						elseif d.giant or next(dimmed) then
+							-- artık dev değil: bu oyuncunun saydamlaştırılmış parçalarını geri ver
+							for part in pairs(dimmed) do
+								if not part.Parent then dimmed[part] = nil
+								elseif part:IsDescendantOf(d.char) then part.LocalTransparencyModifier = 0 dimmed[part] = nil end
+							end
 						end
+						d.giant = g
 					end
 					if S.antilag then
 						for _, f in ipairs(d.fx) do
@@ -3916,6 +3927,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.11.5", "2026-12-23", {
+		"Anti-Dev Boy hatası: yüklenirken/dağılmışken bir an 'dev' ölçülen oyuncu saydam kalıyor ve geri dönmüyordu. Artık ~2 sn üst üste dev olmalı ve dev olmaktan çıkınca anında geri görünür",
+	}},
 	{"3.11.4", "2026-12-22", {
 		"Dev/Lag avatar gizleme ve Yoksay saydamlığı kaldırıldı (Anti-Dev Boy saydamlaştırması geri duruyor)",
 		"Yeni Hatalar sekmesi: canlı hata kaydı (menü/oyun), durum özeti, kopyala, dosyaya yaz, yeniden dene",
