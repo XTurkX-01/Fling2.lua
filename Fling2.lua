@@ -88,7 +88,7 @@ local FLAGS = {
 	"antisound", "antifx", "antiafk", "antibang", "antifall", "anticam", "antispam",
 	"anticarmax", "esp", "avatarwatch", "clock",
 	"glide", "afkmode", "inspect", "kwalert", "chatfilter", "friendnote", "sfx", "targetlog", "parrot", "antifling2", "anticlickfling", "susesp", "susalert",
-	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "friendon", "saveall", "reattach",
+	"esyaanti", "esyahide", "devlaganti", "atesanti", "esp2", "streamassist", "friendon", "saveall",
 	"vfly", "vnoclip", "vspin", "vaim", "vhold", "vmulti", "vanti", "friendbell",
 	"cspin", "orbit", "jpset", "antifall", "fovset", "freecam", "flypanel",
 }
@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.11.9"
+H.VER = "3.12.0"
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3928,6 +3928,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.12.0", "2026-12-23", {
+		"Yeni 'Görünmeyen' sekmesi: kim neden yüklü değil, Yüklemeyi Zorla, son konuma git/dön, temiz test, Rejoin",
+		"'attempt to call a nil value' hataları düzeldi (Hatalar, Harita Raporu, Yakın Oyuncular, Eklentiler)",
+		"Riskli 'Kayıp Karakteri Bağla' özelliği kaldırıldı; akış istekleri seyreltildi",
+	}},
 	{"3.11.9", "2026-12-23", {
 		"ESP sekmesi: Yakın Oyuncular - canlı yüklü/yüklenmemiş/görünmez sayacı ve otomatik teşhis kaydı (kim neden kayboldu, hangi özellikler açıktı); kopyalanabilir",
 		"Anti-Teleport ve Uçan Oyuncu Uyarısı (tahmin) - isteğe bağlı",
@@ -4828,7 +4833,6 @@ H.INFO2 = {
 	freecam = {"Freecam", "Karakter sabit, kamera serbest uçar"},
 	flypanel = {"Uçuş Paneli", "Fly/Vehicle Fly/Freecam sırasında ekranda yukarı-aşağı düğmeleri"},
 	friendbell = {"Takip Zili", "Takip ettiğin arkadaş aktif olunca zil çal"},
-	reattach = {"Kayıp Karakteri Bağla (deneysel)", "Void sonrası workspace dışı karakterleri geri bağlamayı dene"},
 	antifling2 = {"Anti-Fling v2", "Kafaya çıkan / kıyafetle fling yapanı durdur"},
 	anticlickfling = {"Anti-Click Fling", "Yanıma ışınlanıp fling yapanı durdur"},
 }
@@ -6470,7 +6474,7 @@ H.safe("araclar", function()
 					local pos = mr.Position
 					task.spawn(function() H.streamReq(pos, 3) end)
 				end
-				local reqCount = 0
+				local reqCount = now - (H.lastStream or 0) < 1 and 2 or 0
 				for _, p in ipairs(Players:GetPlayers()) do
 					if p ~= lp then
 						local ch = p.Character
@@ -6492,9 +6496,10 @@ H.safe("araclar", function()
 						local name = p.DisplayName
 						local shown = false
 						if sn and not sn.ok and sn.pos then
-							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 2 and ((sn.reqN or 0) < 9 or now - (sn.reqT or 0) > 15) then
+							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 1 and ((sn.reqN or 0) < 6 or now - (sn.reqT or 0) > 30) then
 								sn.reqT, sn.reqN = now, (sn.reqN or 0) + 1
 								reqCount += 1
+								H.lastStream = now
 								-- oyuncu son konumdan ayrılmış olabilir: sırayla son konum / etrafım / 200 stud halka dene
 								local pos, k = sn.pos, sn.reqN or 1
 								if mr then
@@ -7480,10 +7485,6 @@ H.safe("araclar", function()
 						if #details < 4 then
 							details[#details + 1] = ("   > %s: Parent=%s çocuk=%d HRP=%s"):format(p.Name, tostring(ch.Parent), #ch:GetChildren(), tostring(ch:FindFirstChild("HumanoidRootPart") ~= nil))
 						end
-						if reattach and S.reattach then
-							local okr, er = pcall(function() ch.Parent = workspace end)
-							details[#details + 1] = "   > yeniden bağlama " .. p.Name .. ": " .. (okr and "denendi" or tostring(er))
-						end
 					elseif not pr then
 						why = "HumanoidRootPart yok (tam yüklenmedi)"
 					elseif hidLTM > 0 then
@@ -7715,7 +7716,6 @@ H.safe("araclar", function()
 				{"tog", "esyahide"},
 				{"tog", "devlaganti"},
 				{"tog", "atesanti"},
-				{"tog", "reattach"},
 				{"step", "Void v2 konum (1=altım, 0=merkez)", "v2Flat", 0, 1, 1},
 				{"step", "Void v2 derinlik", "v2Depth", 100, 900, 50},
 				{"step", "Eşya Yarıçapı", "esyaR", 8, 60, 4},
@@ -10747,6 +10747,7 @@ H.safe("araclar", function()
 
 	-- v3.11.2: kayıp oyuncu teşhisi
 	H.safe("v3912", function()
+		local kick = H.kick
 		H.goneBoxes = {}
 		function H.goneText()
 			local L, mr = {}, root()
@@ -10872,6 +10873,7 @@ H.safe("araclar", function()
 
 	-- v3.11.4: Hatalar sekmesi, ESP sekmesi, Vücut Anti, Görünmezleri Göster
 	H.safe("v3914", function()
+		local kick = H.kick
 		local LogService, ScriptContext = game:GetService("LogService"), game:GetService("ScriptContext")
 		H.elog, H.elogBoxes, H.ecount = {}, {}, {menu = 0, oyun = 0, uyari = 0}
 		local function addE(kind, msg)
@@ -11040,6 +11042,7 @@ H.safe("araclar", function()
 
 	-- v3.11.7: harita bilgi raporu (geometri/script kopyalamaz; sadece özet bilgi)
 	H.safe("v3917", function()
+		local kick = H.kick
 		local Market = game:GetService("MarketplaceService")
 		H.mapBoxes, H.mapLast = {}, "Henüz oluşturulmadı. 'Raporu Oluştur'a bas."
 		H.mapBusy = false
@@ -11057,7 +11060,8 @@ H.safe("araclar", function()
 					for _, d in ipairs(workspace:GetDescendants()) do
 						i += 1
 						if i % 2500 == 0 then task.wait() end
-						if d:IsA("BasePart") then
+						if d.Name:sub(1, 4) == "_AM_" then
+						elseif d:IsA("BasePart") then
 							cnt.part += 1
 							if d:IsA("MeshPart") then cnt.mesh += 1 end
 							if d.Anchored then cnt.anch += 1 else cnt.unanch += 1 end
@@ -11134,6 +11138,7 @@ H.safe("araclar", function()
 
 	-- v3.11.8: kod editörü, araç tanılama, oyuncu hızlı işlem, not dışa aktarma
 	H.safe("v3918", function()
+		local kick = H.kick
 		local WHITE, GRAY = Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 165)
 		local mkLab = H.mkLab
 		local function trim3(s) return (tostring(s):gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -11350,6 +11355,7 @@ H.safe("araclar", function()
 
 	-- v3.11.9: yakın oyuncu sayacı + otomatik teşhis kaydı, anti-teleport, uçan oyuncu uyarısı, araç sahipliği, sıfırlama, komut geçmişi, örnek eklentiler
 	H.safe("v3919", function()
+		local kick = H.kick
 		H.dlog, H.nearBoxes, H.nearLines = {}, {}, {}
 		H.ncount = {loaded = 0, miss = 0, inv = 0, near = 0}
 		local function rec(kind, name, detail)
@@ -11562,6 +11568,162 @@ end)]==]},
 		addRow("Eklentiler", "Ekle", {"btn", "Örnek Eklentiyi Ekle", function() H.exInstall() end})
 	end)
 
+	-- v3.12.0: "Görünmeyen" sekmesi: kim neden görünmüyor, elle yükletme, temiz test
+	H.safe("v3120", function()
+		local kick = H.kick
+		H.lostBoxes = {}
+		local KEYS = {"streamassist", "esp2", "antidev", "devlaganti", "antifling2", "anticlickfling", "esyaanti"}
+		local saved, savedMark, backCF, lastMsg = nil, nil, nil, "-"
+		local function setS(k, v) if T[k] then T[k](v) else S[k] = v end dirty = true end
+		local function missing()
+			local out, loaded, me = {}, 0, root()
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= lp then
+					local ch = p.Character
+					local pr = ch and ch:FindFirstChild("HumanoidRootPart")
+					if pr and ch:IsDescendantOf(workspace) then
+						loaded += 1
+					else
+						local why
+						if not ch then why = "karakter modeli yok"
+						elseif not ch:IsDescendantOf(workspace) then why = "model silinmiş/akıştan çıkmış"
+						else why = "gövde parçası henüz gelmedi" end
+						local sn = H.seen and H.seen[p]
+						local pos = sn and sn.pos
+						local d = (pos and me) and (pos - me.Position).Magnitude or nil
+						out[#out + 1] = {p = p, why = why, pos = pos, d = d}
+					end
+				end
+			end
+			table.sort(out, function(a, b) return (a.d or 1e9) < (b.d or 1e9) end)
+			return out, loaded
+		end
+		function H.lostText()
+			local list, loaded = missing()
+			local rad = 0
+			pcall(function() rad = workspace.StreamingTargetRadius end)
+			local L = {("Yüklü %d · Yüklü değil %d · Akış %s (yarıçap %d)"):format(loaded, #list, workspace.StreamingEnabled and "AÇIK" or "kapalı", rad)}
+			local near = 0
+			for i, e in ipairs(list) do
+				if e.d and e.d < rad then near += 1 end
+				if i <= 30 then
+					L[#L + 1] = ("%s · %s · %s"):format(e.p.DisplayName, e.why, e.d and ("son konum " .. math.floor(e.d) .. "m") or "hiç görülmedi")
+				end
+			end
+			L[#L + 1] = ""
+			if #list == 0 then L[#L + 1] = "Sonuç: herkes yüklü."
+			elseif near > 0 then L[#L + 1] = ("Sonuç: %d kişi yakında görülmüştü ama yüklü değil. Yer değiştirmiş olabilirler; 'Yüklemeyi Zorla' dene, olmazsa Rejoin."):format(near)
+			else L[#L + 1] = "Sonuç: kayıpların hepsi uzakta ya da konumu bilinmiyor; akış sisteminde bu normal." end
+			local on = {}
+			for _, k in ipairs(KEYS) do if S[k] then on[#on + 1] = k end end
+			L[#L + 1] = "Açık özellikler: " .. (#on > 0 and table.concat(on, ", ") or "yok")
+			L[#L + 1] = "Son işlem: " .. lastMsg
+			return table.concat(L, "\n")
+		end
+		local function say(s) lastMsg = s toast(s) kick(H.lostBoxes) end
+		local busy = false
+		local function force()
+			if busy then say("Zaten deneniyor") return end
+			if not workspace.StreamingEnabled then say("Bu oyunda akış kapalı; yükleme istenemez") return end
+			busy = true
+			task.spawn(function()
+				local ok, err = pcall(function()
+					local list = missing()
+					local before, n = #list, 0
+					for _, e in ipairs(list) do
+						if n >= 12 or not alive then break end
+						if e.pos then
+							n += 1
+							say(("Yükleniyor %d: %s"):format(n, e.p.DisplayName))
+							H.streamReq(e.pos, 2)
+							task.wait(0.6)
+						end
+					end
+					task.wait(1.5)
+					say(("%d konum denendi: kayıp %d -> %d"):format(n, before, #missing()))
+				end)
+				busy = false
+				if not ok then say("Hata: " .. tostring(err)) end
+			end)
+		end
+		local function goNearest()
+			local r = root()
+			if not r then return end
+			for _, e in ipairs(missing()) do
+				-- zaten üstünde olduğumuz noktaları atla
+				if e.pos and e.d and e.d > 25 then
+					backCF = backCF or r.CFrame
+					tpGrace = 1
+					r.AssemblyLinearVelocity = Vector3.zero
+					r.CFrame = CFrame.new(e.pos + Vector3.new(0, 5, 0))
+					say(e.p.DisplayName .. " son konumuna gidildi")
+					return
+				end
+			end
+			say("Gidilecek uzak bir son konum yok")
+		end
+		local function goBack()
+			local r = root()
+			if not r or not backCF then say("Dönülecek konum yok") return end
+			tpGrace = 1
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = backCF
+			backCF = nil
+			say("Eski yerine dönüldü")
+		end
+		local function cleanOn()
+			if not saved then
+				saved = {}
+				for _, k in ipairs(KEYS) do saved[k] = S[k] == true end
+				savedMark = UI.nomark
+			end
+			for _, k in ipairs(KEYS) do setS(k, false) end
+			UI.nomark = true
+			if H.e2kill then H.e2kill() end
+			if H.devRestoreAll then H.devRestoreAll() end
+			say("Temiz test açık: şüpheli özellikler kapatıldı")
+		end
+		local function cleanOff()
+			if not saved then say("Geri alınacak ayar yok") return end
+			for k, v in pairs(saved) do setS(k, v) end
+			UI.nomark = savedMark
+			saved = nil
+			say("Eski ayarlar geri geldi")
+		end
+		table.insert(H.TOOLS2, {page = "Görünmeyen", cards = {
+			{title = "Canlı Durum", w = 1.8, rows = {
+				{"report", "Yüklenmeyen oyuncular", function() return H.lostText() end, H.lostBoxes},
+				{"btn", "Raporu Kopyala", function()
+					local t = H.lostText()
+					if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Kopyalandı") else H.viewer("Görünmeyen oyuncular", t) end
+				end},
+			}},
+			{title = "Geri Getir", rows = {
+				{"btn", "Yüklemeyi Zorla", force},
+				{"btn", "En Yakın Kayba Git", goNearest},
+				{"btn", "Eski Yerime Dön", goBack},
+				{"btn", "Karakterimi Yenile (ölürsün)", function()
+					local h = hum()
+					if h then h.Health = 0 say("Karakter yenileniyor") end
+				end},
+				{"btn", "Rejoin (en kesin yol)", function()
+					say("Yeniden bağlanılıyor; menüyü tekrar çalıştır")
+					if not pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) then say("Rejoin başarısız") end
+				end},
+			}},
+			{title = "Sebebi Bul", rows = {
+				{"btn", "Temiz Test Aç", cleanOn},
+				{"btn", "Eski Ayarlara Dön", cleanOff},
+			}},
+		}})
+		task.spawn(function()
+			while alive do
+				task.wait(3)
+				kick(H.lostBoxes)
+			end
+		end)
+	end)
+
 	-- Menü 1 sayfaları
 	for _, pg in ipairs(H.TOOLS) do
 		local page = newPage(pg.page, "grid")
@@ -11676,7 +11838,7 @@ H.m2ok, H.m2err = pcall(function()
 		Hareket = {"fly", "noclip", "speed", "infjump", "zoom"},
 		Koruma = {"antifling", "anticar", "antiseat", "antivoid", "antiragdoll", "antisit", "antitp",
 			"antiattach", "antifreeze", "antislow", "antifall", "anticam", "antibang", "anticarmax", "antifling2", "anticlickfling", "esyaanti", "devlaganti", "atesanti"},
-		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "friendbell", "saveall", "reattach"},
+		["Gelişmiş"] = {"antidev", "antilag", "antisound", "antifx", "antiafk", "antispam", "avatarwatch", "esyahide", "friendon", "friendbell", "saveall"},
 	}
 	CATS["Görsel"] = {"esp", "esp2", "streamassist", "clock"}
 	CATS["Kontrol"] = {"cspin", "orbit", "jpset", "antifall", "fovset", "freecam", "flypanel"}
@@ -12004,7 +12166,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Arşiv", "Görsel", "ESP", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Tehlike", "Hatalar", "Teşhis", "Log", "Ayar"}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Arşiv", "Görsel", "ESP", "Görünmeyen", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Tehlike", "Hatalar", "Teşhis", "Log", "Ayar"}
 	local TAB_GROUP_END = {["Arkadaş"] = true, ["Arşiv"] = true, Kontrol = true, Void = true, Eklentiler = true, Tehlike = true}
 
 	function M.show(name)
