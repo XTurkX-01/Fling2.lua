@@ -163,14 +163,14 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.15.0"
+H.VER = "3.16.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
 if H.test then H.VER = H.VER .. " TEST" .. H.test end
 -- AM_TEST = 3: OTOMATİK ARAMA. Her aşamada seni uzağa ışınlayıp geri getirir ve
 -- çevrendeki oyuncuların geri yüklenip yüklenmediğini sayar.
-function H.step(label)
+function H.step(label, detail)
 	if H.test ~= 3 and not H.auto then return end
 	local RunGui
 	if not H.stepLbl then
@@ -271,8 +271,8 @@ function H.step(label)
 		if label == "0-bos" or label == "hepsi-kapali" then halt("Uzaklaşınca kimse kaybolmadı; test bu yerde sonuç vermiyor.") end
 		H.stepLog[#H.stepLog] = "[" .. label .. ": uzaklaşma engellendi]"
 	end
-	if total > 0 and ok / total < 0.34 then halt("BOZAN AŞAMA: " .. label .. " (" .. ok .. "/" .. total .. " geri geldi)") end
-	if label == "12-son" then halt("Hiçbir aşamada bozulmadı.") end
+	if total > 0 and ok / total < 0.34 then halt("BOZAN AŞAMA: " .. label .. (detail and (" {" .. detail .. "}") or "") .. " (" .. ok .. "/" .. total .. " geri geldi)") end
+	if label == "F-son" then halt("Hiçbir aşamada bozulmadı.") end
 	show("Bu aşama temiz, devam ediliyor") task.wait(2)
 end
 H.step("0-bos")
@@ -485,7 +485,6 @@ local function applyStates(h)
 	end)
 end
 
-H.step("1-ayar")
 ------------------------------------------------------------
 -- DİĞER OYUNCULAR: parça önbelleği
 ------------------------------------------------------------
@@ -580,7 +579,6 @@ local function killScreenFx(holder)
 	end
 end
 
-H.step("2-oyuncu")
 ------------------------------------------------------------
 -- TEMA
 ------------------------------------------------------------
@@ -872,7 +870,6 @@ local function gripIcon(parent, gap, thick)
 	end
 end
 
-H.step("3-yardimci")
 ------------------------------------------------------------
 -- ANA PENCERE
 ------------------------------------------------------------
@@ -1391,7 +1388,6 @@ function H.showNotes()
 	if H.viewer then H.viewer("Güncelleme geçmişi", H.NOTES) else showInfo(H.NOTES) end
 end
 
-H.step("4-pencere")
 ------------------------------------------------------------
 -- VOID SİSTEMİ (Anti-Bang)
 -- Kendi karakterini, SADECE SENİN ekranında var olan bir platforma ışınlar.
@@ -2056,7 +2052,6 @@ do
 	section(P5, "Menü")
 end
 
-H.step("5-sayfalar")
 ------------------------------------------------------------
 -- EKLENTİLER ("+" sekmesi): yapıştırılan kod menüye otomatik özellik ekler.
 -- Kayıt tüm oyunlarda ortaktır (AdminMenu_rip_plugins.json): bir kere ekle, hep gelsin.
@@ -3146,7 +3141,6 @@ end)
 	end
 end
 
-H.step("6-eklenti")
 ------------------------------------------------------------
 -- HIZLI BAR (menü kapalıyken de ekranda; sürüklenebilir)
 ------------------------------------------------------------
@@ -3397,7 +3391,6 @@ bind(UIS.TouchTap, function(positions2, processed)
 	end
 end)
 
-H.step("7-karakter")
 ------------------------------------------------------------
 -- STEPPED: çarpışma işleri (sadece yakındaki oyuncular)
 ------------------------------------------------------------
@@ -3929,7 +3922,6 @@ bind(RS.Heartbeat, function(dt)
 end)
 end -- modül bölgesi sonu
 
-H.step("8-heartbeat")
 ------------------------------------------------------------
 -- YAVAŞ DÖNGÜ (0.5 sn): diğer oyuncular + efektler + arayüz sayaçları
 ------------------------------------------------------------
@@ -4070,7 +4062,6 @@ _G.__AM_CLEAN = cleanup
 
 btn(P5, "Menüyü Tamamen Kapat", function() save() cleanup() end, "Kapat cikis temizle")
 
-H.step("9-dongu")
 ------------------------------------------------------------
 -- v3.2 ÖZELLİKLERİ (her blok ayrı pcall: biri çökerse menü çalışmaya devam eder)
 ------------------------------------------------------------
@@ -4096,6 +4087,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.16.0", "2026-12-24", {
+		"Otomatik test artık açılış bölümünü parça parça deniyor",
+	}},
 	{"3.15.0", "2026-12-24", {
 		"AM_TEST = 4: yürüyerek uzaklaşma testi, kayıtlı ayarlar tek tek",
 	}},
@@ -4986,7 +4980,6 @@ btn(P5, "Yoksayılanları Temizle", function() H.clearIG() toastHook("Yoksay lis
 
 -- Oyuncu sayfası (Menü 1): kısa bilgi
 
-H.step("10-moduller")
 ------------------------------------------------------------
 -- v3.4 ARAÇLAR: widget, makro, rota, emote, sunucu, denetleyici, sohbet, mağaza, ses
 ------------------------------------------------------------
@@ -13321,18 +13314,39 @@ if saved and type(saved.S) == "table" then
 		if not NOSAVE[k] and type(saved.S[k]) == "boolean" then S[k] = saved.S[k] end
 	end
 end
-for k, fn in pairs(T) do pcall(fn, S[k]) end
+H.step("A-ayar")
+if H.test == 3 then
+	-- anahtarları 8'erli gruplar halinde uygula ve her grubu dene
+	local keys = {}
+	for k in pairs(T) do keys[#keys + 1] = k end
+	table.sort(keys)
+	for i = 1, #keys, 8 do
+		local group = {}
+		for j = i, math.min(i + 7, #keys) do
+			pcall(T[keys[j]], S[keys[j]])
+			group[#group + 1] = keys[j]
+		end
+		H.step("T" .. ((i + 7) // 8), table.concat(group, ","))
+	end
+else
+	for k, fn in pairs(T) do pcall(fn, S[k]) end
+end
 rebuildPlayers()
 rebuildPos()
 showTab("Hareket")
 filter()
+H.step("B-arayuz")
 for k in pairs(curSec) do curSec[k] = nil end -- eklenti düğmeleri son bölüme karışmasın
 if H.startPlugins then H.startPlugins() end
 filter()
+H.step("C-eklenti")
 if H.rgbApply then pcall(H.rgbApply) end
 if H.animateButtons then pcall(H.animateButtons, gui) end
+H.step("D-renk")
+if H.test == 3 and H.diagRun then pcall(H.diagRun, true) end
+H.step("E-teshis")
 task.delay(6, function()
-	if H.diagRun then
+	if H.diagRun and H.test ~= 3 then
 		pcall(H.diagRun, true)
 		if (H.diagIssues or 0) > 0 then toastHook("Teşhis: " .. H.diagIssues .. " sorun bulundu (Teşhis sekmesi)") end
 	end
@@ -13343,7 +13357,8 @@ if UI.seen ~= H.VER then
 	task.delay(4, function() pcall(save) end)
 end
 dirty = false
-H.step("12-son")
+if H.test == 3 then pcall(H.showNotes) end
+H.step("F-son")
 -- AM_TEST = 4: hepsi tek seferde. Önce her şey kapalı, sonra kayıtlı açık ayarların tek tek açılır.
 if H.test == 4 then
 	H.auto = true
