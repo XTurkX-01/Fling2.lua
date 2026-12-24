@@ -163,11 +163,21 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.13.0"
+H.VER = "3.13.1"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 then H.test = nil end
 if H.test then H.VER = H.VER .. " TEST" .. H.test end
+-- AM_SKIP = "bolum1,bolum2": yalnızca test modunda, adı yazılan bölümler çalışmaz
+H.skip, H.skipped = {}, 0
+if H.test then
+	for n in tostring((typeof(getgenv) == "function" and getgenv().AM_SKIP) or _G.AM_SKIP or ""):gmatch("[%w_]+") do H.skip[n] = true end
+	task.delay(8, function()
+		pcall(function()
+			game:GetService("StarterGui"):SetCore("SendNotification", {Title = "AM TEST " .. H.test, Text = ("atlanan bölüm: %d · hatalı bölüm: %d"):format(H.skipped, H.fails and #H.fails or 0), Duration = 15})
+		end)
+	end)
+end
 H.t0 = os.clock()
 function H.partAdd() end
 function H.backup() end
@@ -204,6 +214,7 @@ pcall(function()
 end)
 H.safeFns = {}
 function H.safe(name, fn)
+	if H.skip[name] then H.skipped += 1 return true end
 	if H.test == 2 and ({esp = 1, avatar = 1, hareketizi = 1, esp2 = 1, esyaanti = 1, devlag = 1, atesanti = 1, supheli = 1, kurtar = 1, anim = 1, parcacik = 1})[name] then return true end
 	H.safeFns[name] = fn
 	local ok, e = pcall(fn)
@@ -3967,6 +3978,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.13.1", "2026-12-24", {
+		"Test modunda AM_SKIP ile tek tek bölüm kapatma ve test bildirimi",
+	}},
 	{"3.13.0", "2026-12-24", {
 		"Oyuncu yüklenmeme: menü artık akıştan çıkan oyuncuların parçalarını elde tutmuyor; oyuncu taraması yalnızca ilgili korumalar açıkken çalışıyor",
 	}},
