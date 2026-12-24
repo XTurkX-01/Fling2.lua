@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.16.0"
+H.VER = "3.16.1"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -236,8 +236,8 @@ function H.step(label, detail)
 				if r and (r.Position - home.Position).Magnitude < 100 then set[#set + 1] = p end
 			end
 		end
-		if #set < 3 then show(("Kalabalık bir yere git ve bekle (yakında %d/3 oyuncu)"):format(#set)) task.wait(1) end
-	until #set >= 3
+		if #set < 5 then show(("Kalabalık bir yere git ve bekle (yakında %d/5 oyuncu)"):format(#set)) task.wait(1) end
+	until #set >= 5
 	show("3 saniye sonra uzaklaşacaksın, dokunma") task.wait(3)
 	local r = myRoot()
 	local back = r.CFrame
@@ -265,6 +265,10 @@ function H.step(label, detail)
 			total += 1
 			if loaded(p) then ok += 1 end
 		end
+	end
+	if total < 4 then
+		show("Çok az oyuncu kaldı, bu aşama tekrarlanacak") task.wait(3)
+		return H.step(label, detail)
 	end
 	H.stepLog[#H.stepLog + 1] = ("[%s: %d/%d]"):format(label, ok, total)
 	if gone == 0 then
@@ -4087,6 +4091,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.16.1", "2026-12-24", {
+		"Otomatik test en az 5 oyuncu olmadan karar vermez",
+	}},
 	{"3.16.0", "2026-12-24", {
 		"Otomatik test artık açılış bölümünü parça parça deniyor",
 	}},
