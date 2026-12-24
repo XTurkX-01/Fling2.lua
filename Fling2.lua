@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.17.1"
+H.VER = "3.18.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4103,6 +4103,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.18.0", "2026-12-24", {
+		"KÖK NEDEN BULUNDU: ESP bir işareti kaldırırken oyuncunun karakterini de siliyordu. Oyuncular bu yüzden geri yüklenmiyordu. Düzeltildi",
+	}},
 	{"3.17.1", "2026-12-24", {
 		"Otomatik test ESP seçeneklerini tek tek deniyor",
 	}},
@@ -4399,9 +4402,8 @@ H.safe("esp", function()
 	local function kill(p)
 		local e = ent[p]
 		if not e then return end
-		for k, o in pairs(e) do
-			if typeof(o) == "Instance" then pcall(function() o:Destroy() end) end
-		end
+		-- YALNIZCA ESP'nin kendi oluşturdukları silinir. e.ch oyuncunun karakteridir, ASLA silinmez.
+		for _, k in ipairs({"bb", "hl", "box", "line"}) do drop(e, k) end
 		ent[p] = nil
 	end
 	function H.espKill() for p in pairs(ent) do kill(p) end end
