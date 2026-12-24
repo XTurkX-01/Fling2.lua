@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.18.0"
+H.VER = "4.0.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -423,7 +423,7 @@ function H.merge(data, skipWin)
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
 		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
 		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", tpwatch = "boolean", flywatch = "boolean", nomark = "boolean", bodyanti = "boolean", reveal = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
-	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true}
+	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true, hx = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
 	if type(data.CFG) == "table" then
 		for k, v in pairs(data.CFG) do if CFG[k] ~= nil and type(v) == "number" then CFG[k] = v end end
@@ -609,6 +609,7 @@ local THEMES = {
 	{n = "Gece",     bg = Color3.fromRGB(10, 12, 28), off = Color3.fromRGB(28, 32, 64), on = Color3.fromRGB(40, 100, 200), tab = Color3.fromRGB(22, 26, 56), tabOn = Color3.fromRGB(60, 80, 220), accent = Color3.fromRGB(130, 150, 255)},
 	{n = "Gün Batımı", bg = Color3.fromRGB(28, 12, 20), off = Color3.fromRGB(64, 30, 44), on = Color3.fromRGB(200, 70, 60), tab = Color3.fromRGB(52, 26, 38), tabOn = Color3.fromRGB(230, 90, 70), accent = Color3.fromRGB(255, 160, 110)},
 	{n = "Neon",     bg = Color3.fromRGB(6, 10, 10), off = Color3.fromRGB(20, 36, 36), on = Color3.fromRGB(0, 200, 140), tab = Color3.fromRGB(14, 28, 28), tabOn = Color3.fromRGB(0, 190, 160), accent = Color3.fromRGB(60, 255, 200)},
+	{n = "Galaksi", bg = Color3.fromRGB(13, 11, 28), off = Color3.fromRGB(36, 32, 68), on = Color3.fromRGB(0, 170, 190), tab = Color3.fromRGB(30, 26, 58), tabOn = Color3.fromRGB(122, 82, 255), accent = Color3.fromRGB(96, 224, 255)},
 }
 local COL = {}
 local paints = {}
@@ -793,9 +794,33 @@ function H.splashShow(preview)
 	bgrad.Color = RAINBOW
 	bgrad.Parent = fill
 
+	-- yükselen yıldızlar, yayılan halkalar, yüzde göstergesi
+	local stars, rings = {}, {}
+	for i = 1, 36 do
+		local sz = math.random(2, 5)
+		local d = mkf(sg, UDim2.fromOffset(sz, sz), UDim2.fromScale(math.random(), math.random()), Color3.fromHSV(math.random(), 0.35, 1), 100)
+		d.BackgroundTransparency = 0.25
+		corner(d, 3)
+		stars[i] = {f = d, x = math.random(), y = math.random(), v = 0.06 + math.random() * 0.2}
+	end
+	for i = 1, 3 do
+		local rg = mkf(sg, UDim2.fromOffset(150, 150), UDim2.fromScale(0.5, 0.40), Color3.new(0, 0, 0), 100)
+		rg.AnchorPoint = Vector2.new(0.5, 0.5)
+		rg.BackgroundTransparency = 1
+		corner(rg, 400)
+		local st = Instance.new("UIStroke")
+		st.Thickness = 2
+		st.Color = Color3.fromHSV(0.55 + i * 0.08, 0.6, 1)
+		st.Transparency = 1
+		st.Parent = rg
+		rings[i] = {f = rg, s = st}
+	end
+	local pct = txt("0%", 12, 0.815, Color3.new(1, 1, 1), true)
+	pct.TextTransparency = 0.2
+
 	task.spawn(function()
 		local t0 = os.clock()
-		local DUR = 3.0
+		local DUR = 3.8
 		local skip = false
 		local c1 = UIS.InputBegan:Connect(function()
 			if os.clock() - t0 > 0.35 then skip = true end
@@ -804,7 +829,19 @@ function H.splashShow(preview)
 			local t = os.clock() - t0
 			sgrad.Rotation = (t * 200) % 360
 			bgrad.Rotation = (-t * 120) % 360
-			fill.Size = UDim2.fromScale(math.clamp(t / DUR, 0, 1), 1)
+			local k = math.clamp(t / DUR, 0, 1)
+			fill.Size = UDim2.fromScale(k, 1)
+			pct.Text = math.floor(k * 100) .. "%"
+			for _, st in ipairs(stars) do
+				st.f.Position = UDim2.fromScale(st.x, (st.y - t * st.v) % 1)
+			end
+			for i, r in ipairs(rings) do
+				local q = (t * 0.6 + i / 3) % 1
+				r.f.Size = UDim2.fromOffset(150 + q * 260, 150 + q * 260)
+				r.s.Transparency = 0.25 + q * 0.75
+			end
+			title.Position = UDim2.fromScale(0.5, 0.67 + math.sin(t * 2.2) * 0.006)
+			title.TextColor3 = Color3.fromHSV((t * 0.18) % 1, 0.25, 1)
 			local nf = #H.fails
 			if nf > 0 then
 				stat.Text = "Yüklenemedi: " .. table.concat(H.fails, ", ")
@@ -4103,6 +4140,11 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"4.0.0", "2026-12-24", {
+		"Yeni sekmeler: Hareketler, Oyuncular+, Büyük Arşiv (1 milyona kadar mesaj), Menü",
+		"Görünmeyen, Tehlike, Teşhis, Arşiv sekmeleri kaldırıldı/birleştirildi",
+		"Yeni açılış animasyonu, süzülen ışıklar, Galaksi teması",
+	}},
 	{"3.18.0", "2026-12-24", {
 		"KÖK NEDEN BULUNDU: ESP bir işareti kaldırırken oyuncunun karakterini de siliyordu. Oyuncular bu yüzden geri yüklenmiyordu. Düzeltildi",
 	}},
@@ -4730,8 +4772,9 @@ H.safe("anim", function()
 			sc.Name = "_AM_SC"
 			sc.Parent = f
 		end
-		sc.Scale = 0.8
-		H.TW:Create(sc, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play()
+		local goal = f:GetAttribute("AMScale") or 1
+		sc.Scale = goal * 0.7
+		H.TW:Create(sc, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = goal}):Play()
 	end
 end)
 
@@ -11760,157 +11803,779 @@ end)]==]},
 		addRow("Eklentiler", "Ekle", {"btn", "Örnek Eklentiyi Ekle", function() H.exInstall() end})
 	end)
 
-	-- v3.12.0: "Görünmeyen" sekmesi: kim neden görünmüyor, elle yükletme, temiz test
-	H.safe("v3120", function()
+	-- v4.0: Hareketler, Oyuncular+, Menü sekmeleri
+	H.safe("v400", function()
+		if type(UI.hx) ~= "table" then UI.hx = {} end
+		local X = UI.hx
 		local kick = H.kick
-		H.lostBoxes = {}
-		local KEYS = {"streamassist", "esp2", "antidev", "devlaganti", "antifling2", "anticlickfling", "esyaanti"}
-		local saved, backCF, lastMsg = nil, nil, "-"
-		local function setS(k, v) if T[k] then T[k](v) else S[k] = v end dirty = true end
-		local function missing()
-			local out, loaded, me = {}, 0, root()
-			for _, p in ipairs(Players:GetPlayers()) do
-				if p ~= lp then
-					local ch = p.Character
-					local pr = ch and ch:FindFirstChild("HumanoidRootPart")
-					if pr and ch:IsDescendantOf(workspace) then
-						loaded += 1
-					else
-						local why
-						if not ch then why = "karakter modeli yok"
-						elseif not ch:IsDescendantOf(workspace) then why = "model silinmiş/akıştan çıkmış"
-						else why = "gövde parçası henüz gelmedi" end
-						local sn = H.seen and H.seen[p]
-						local pos = sn and sn.pos
-						local d = (pos and me) and (pos - me.Position).Magnitude or nil
-						out[#out + 1] = {p = p, why = why, pos = pos, d = d}
-					end
+		-- Galaksi teması bir kez otomatik uygulanır; sonra "Tema" düğmesiyle değiştirilebilir.
+		if not X.theme400 then X.theme400 = true applyTheme(#THEMES) dirty = true end
+		local cam = function() return workspace.CurrentCamera end
+		local function save() dirty = true end
+		local function onoff(v) return v and "AÇIK" or "kapalı" end
+		local function tg(title, key, apply)
+			local function t() return title .. ": " .. onoff(X[key]) end
+			return {"btn", t, function() X[key] = not X[key] save() if apply then apply(X[key]) end return t() end}
+		end
+		local function cyc(title, key, list, apply)
+			local function t() return title .. ": " .. tostring(X[key] or list[1]) end
+			return {"btn", t, function()
+				local i = table.find(list, X[key] or list[1]) or 1
+				X[key] = list[(i % #list) + 1]
+				save()
+				if apply then apply(X[key]) end
+				return t()
+			end}
+		end
+
+		------------------------------------------------ HAREKET
+		local B = {moveHist = {}, jumps = 0, falls = {}, lastHp = nil, lastState = "-"}
+		local zoom0 = {lp.CameraMinZoomDistance, lp.CameraMaxZoomDistance}
+		local jp0
+		local function applyJump()
+			local h = hum()
+			if not h then return end
+			local v = tonumber(X.jump) or 0
+			if v > 0 then
+				jp0 = jp0 or {h.UseJumpPower, h.JumpPower}
+				h.UseJumpPower = true
+				h.JumpPower = v
+			elseif jp0 then
+				h.UseJumpPower, h.JumpPower = jp0[1], jp0[2]
+				jp0 = nil
+			end
+		end
+		local function applyZoom()
+			local d = tonumber(X.camd) or 0
+			if d > 0 then
+				lp.CameraMaxZoomDistance = math.max(d, lp.CameraMinZoomDistance)
+				lp.CameraMinZoomDistance = d
+				lp.CameraMaxZoomDistance = d
+			else
+				lp.CameraMinZoomDistance = zoom0[1]
+				lp.CameraMaxZoomDistance = zoom0[2]
+			end
+		end
+		-- yürüyüş animasyonları (yalnızca kendi karakterin)
+		local ANIM = {
+			Ninja = {walk = 656121766, run = 656118852, jump = 656117878, idle = 656117400},
+			Zombi = {walk = 616168032, run = 616163682, jump = 616161997, idle = 616158929},
+			Robot = {walk = 616095330, run = 616091570, jump = 616090535, idle = 616088211},
+			Havada = {walk = 616013216, run = 616010382, jump = 616008936, idle = 616006778},
+			Havali = {walk = 616146177, run = 616140816, jump = 616139451, idle = 616136790},
+		}
+		local orig = setmetatable({}, {__mode = "k"})
+		local function applyAnim()
+			local c = lp.Character
+			local an = c and c:FindFirstChild("Animate")
+			if not an then toast("Bu oyunda animasyon değiştirilemiyor") return end
+			local set = ANIM[X.anim or ""]
+			local map = {walk = {"walk", "WalkAnim"}, run = {"run", "RunAnim"}, jump = {"jump", "JumpAnim"}, idle = {"idle", "Animation1"}}
+			for k, path in pairs(map) do
+				local f = an:FindFirstChild(path[1])
+				local a = f and f:FindFirstChild(path[2])
+				if a then
+					orig[a] = orig[a] or a.AnimationId
+					a.AnimationId = set and ("rbxassetid://" .. set[k]) or orig[a]
 				end
 			end
-			table.sort(out, function(a, b) return (a.d or 1e9) < (b.d or 1e9) end)
-			return out, loaded
-		end
-		function H.lostText()
-			local list, loaded = missing()
-			local rad = 0
-			pcall(function() rad = workspace.StreamingTargetRadius end)
-			local L = {("Yüklü %d · Yüklü değil %d · Akış %s (yarıçap %d)"):format(loaded, #list, workspace.StreamingEnabled and "AÇIK" or "kapalı", rad)}
-			local near = 0
-			for i, e in ipairs(list) do
-				if e.d and e.d < rad then near += 1 end
-				if i <= 30 then
-					L[#L + 1] = ("%s · %s · %s"):format(e.p.DisplayName, e.why, e.d and ("son konum " .. math.floor(e.d) .. "m") or "hiç görülmedi")
-				end
+			local h = hum()
+			local animator = h and h:FindFirstChildOfClass("Animator")
+			if animator then
+				for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do tr:Stop() end
 			end
-			L[#L + 1] = ""
-			if #list == 0 then L[#L + 1] = "Sonuç: herkes yüklü."
-			elseif near > 0 then L[#L + 1] = ("Sonuç: %d kişi yakında görülmüştü ama yüklü değil. Yer değiştirmiş olabilirler; 'Yüklemeyi Zorla' dene, olmazsa Rejoin."):format(near)
-			else L[#L + 1] = "Sonuç: kayıpların hepsi uzakta ya da konumu bilinmiyor; akış sisteminde bu normal." end
-			local on = {}
-			for _, k in ipairs(KEYS) do if S[k] then on[#on + 1] = k end end
-			L[#L + 1] = "Açık özellikler: " .. (#on > 0 and table.concat(on, ", ") or "yok")
-			L[#L + 1] = "Son işlem: " .. lastMsg
-			return table.concat(L, "\n")
+			an.Disabled = true
+			an.Disabled = false
 		end
-		local function say(s) lastMsg = s toast(s) kick(H.lostBoxes) end
-		local busy = false
-		local function force()
-			if busy then say("Zaten deneniyor") return end
-			if not workspace.StreamingEnabled then say("Bu oyunda akış kapalı; yükleme istenemez") return end
-			busy = true
-			task.spawn(function()
-				local ok, err = pcall(function()
-					local list = missing()
-					local before, n = #list, 0
-					for _, e in ipairs(list) do
-						if n >= 12 or not alive then break end
-						if e.pos then
-							n += 1
-							say(("Yükleniyor %d: %s"):format(n, e.p.DisplayName))
-							H.streamReq(e.pos, 2)
-							task.wait(0.6)
-						end
-					end
-					task.wait(1.5)
-					say(("%d konum denendi: kayıp %d -> %d"):format(n, before, #missing()))
-				end)
-				busy = false
-				if not ok then say("Hata: " .. tostring(err)) end
+		local previewTrack
+		local function preview(id)
+			local h = hum()
+			id = tostring(id or ""):match("%d+")
+			if not h or not id then toast("Animasyon ID yaz") return end
+			local ok = pcall(function()
+				if previewTrack then previewTrack:Stop() end
+				local a = Instance.new("Animation")
+				a.AnimationId = "rbxassetid://" .. id
+				previewTrack = h:LoadAnimation(a)
+				previewTrack:Play()
+				local tr = previewTrack
+				task.delay(6, function() tr:Stop() end)
 			end)
+			toast(ok and "Animasyon 6 sn oynatılıyor" or "Bu animasyon açılamadı")
 		end
-		local function goNearest()
+		local MOVEKEYS = {"jump", "air", "stab", "safeland", "antilaunch", "camfollow", "camd", "anim"}
+		local function reset()
+			for _, k in ipairs(MOVEKEYS) do X[k] = nil end
+			applyJump() applyZoom() applyAnim()
+			local h = hum()
+			if h then h.WalkSpeed = (base.ws or 16) end
+			save()
+			toast("Hareket ayarları sıfırlandı")
+		end
+		local PRESETS = {
+			Normal = {},
+			Parkur = {jump = 80, air = true, stab = true, safeland = true},
+			["Güvenli"] = {stab = true, safeland = true, antilaunch = true},
+			["Geniş Kamera"] = {camd = 30},
+		}
+		local function loadSet(set)
+			for _, k in ipairs(MOVEKEYS) do X[k] = set[k] end
+			applyJump() applyZoom() applyAnim()
+			save()
+		end
+		X.profiles = type(X.profiles) == "table" and X.profiles or {}
+		local slot = 1
+		local function goHist(sec)
 			local r = root()
 			if not r then return end
-			for _, e in ipairs(missing()) do
-				-- zaten üstünde olduğumuz noktaları atla
-				if e.pos and e.d and e.d > 25 then
-					backCF = backCF or r.CFrame
+			local t = os.clock()
+			for i = #B.moveHist, 1, -1 do
+				local e = B.moveHist[i]
+				if t - e.t >= sec then
 					tpGrace = 1
 					r.AssemblyLinearVelocity = Vector3.zero
-					r.CFrame = CFrame.new(e.pos + Vector3.new(0, 5, 0))
-					say(e.p.DisplayName .. " son konumuna gidildi")
+					r.CFrame = CFrame.new(e.p)
+					toast(sec .. " sn önceki yerine döndün")
 					return
 				end
 			end
-			say("Gidilecek uzak bir son konum yok")
+			toast("O kadar eski kayıt yok")
 		end
-		local function goBack()
-			local r = root()
-			if not r or not backCF then say("Dönülecek konum yok") return end
-			tpGrace = 1
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = backCF
-			backCF = nil
-			say("Eski yerine dönüldü")
+		local function compass(v)
+			if v.Magnitude < 1 then return "duruyor" end
+			local names = {"Kuzey", "Kuzeydoğu", "Doğu", "Güneydoğu", "Güney", "Güneybatı", "Batı", "Kuzeybatı"}
+			local a = math.deg(math.atan2(v.X, -v.Z)) % 360
+			return names[math.floor((a + 22.5) / 45) % 8 + 1]
 		end
-		local function cleanOn()
-			if not saved then
-				saved = {}
-				for _, k in ipairs(KEYS) do saved[k] = S[k] == true end
-							end
-			for _, k in ipairs(KEYS) do setS(k, false) end
-						if H.e2kill then H.e2kill() end
-			if H.devRestoreAll then H.devRestoreAll() end
-			say("Temiz test açık: şüpheli özellikler kapatıldı")
+		local function infoText()
+			local r, h = root(), hum()
+			if not r or not h then return "Karakter yok" end
+			local v = r.AssemblyLinearVelocity
+			local p = r.Position
+			return table.concat({
+				("Hız: %.0f (yatay %.0f, dikey %.0f)"):format(v.Magnitude, Vector3.new(v.X, 0, v.Z).Magnitude, v.Y),
+				"Yön: " .. compass(Vector3.new(v.X, 0, v.Z)),
+				("Konum: %.0f, %.0f, %.0f"):format(p.X, p.Y, p.Z),
+				"Durum: " .. h:GetState().Name,
+				"Zıplama sayısı: " .. B.jumps,
+				("Can: %.0f/%.0f"):format(h.Health, h.MaxHealth),
+				"Düşme hasarı kayıtları: " .. #B.falls,
+			}, "\n")
 		end
-		local function cleanOff()
-			if not saved then say("Geri alınacak ayar yok") return end
-			for k, v in pairs(saved) do setS(k, v) end
-						saved = nil
-			say("Eski ayarlar geri geldi")
+		local hooked
+		local function hook(h)
+			if hooked == h then return end
+			hooked = h
+			bind(h.StateChanged, function(_, new)
+				B.lastState = new.Name
+				if new == Enum.HumanoidStateType.Jumping then B.jumps += 1 end
+				if new == Enum.HumanoidStateType.Freefall then B.lastHp = h.Health end
+				if new == Enum.HumanoidStateType.Landed then
+					local r = root()
+					if X.stab and r then
+						r.AssemblyAngularVelocity = Vector3.zero
+						local m = h.MoveDirection * h.WalkSpeed
+						r.AssemblyLinearVelocity = Vector3.new(m.X, 0, m.Z)
+					end
+					local before = B.lastHp
+					task.delay(0.3, function()
+						if before and h.Health < before then
+							B.falls[#B.falls + 1] = os.date("%H:%M:%S") .. "  -" .. math.floor(before - h.Health) .. " can"
+							if #B.falls > 20 then table.remove(B.falls, 1) end
+							toast("Düşme hasarı: " .. math.floor(before - h.Health))
+						end
+					end)
+				end
+			end)
 		end
-		table.insert(H.TOOLS2, {page = "Görünmeyen", cards = {
-			{title = "Canlı Durum", w = 1.8, rows = {
-				{"report", "Yüklenmeyen oyuncular", function() return H.lostText() end, H.lostBoxes},
-				{"btn", "Raporu Kopyala", function()
-					local t = H.lostText()
-					if typeof(setclipboard) == "function" and pcall(setclipboard, t) then toast("Kopyalandı") else H.viewer("Görünmeyen oyuncular", t) end
-				end},
-			}},
-			{title = "Geri Getir", rows = {
-				{"btn", "Yüklemeyi Zorla", force},
-				{"btn", "En Yakın Kayba Git", goNearest},
-				{"btn", "Eski Yerime Dön", goBack},
-				{"btn", "Karakterimi Yenile (ölürsün)", function()
-					local h = hum()
-					if h then h.Health = 0 say("Karakter yenileniyor") end
-				end},
-				{"btn", "Rejoin (en kesin yol)", function()
-					say("Yeniden bağlanılıyor; menüyü tekrar çalıştır")
-					if not pcall(function() TS:TeleportToPlaceInstance(game.PlaceId, game.JobId, lp) end) then say("Rejoin başarısız") end
-				end},
-			}},
-			{title = "Sebebi Bul", rows = {
-				{"btn", "Temiz Test Aç", cleanOn},
-				{"btn", "Eski Ayarlara Dön", cleanOff},
-			}},
-		}})
-		task.spawn(function()
-			while alive do
-				task.wait(3)
-				kick(H.lostBoxes)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		bind(RS.Heartbeat, function(dt)
+			local r, h = root(), hum()
+			if not r or not h then return end
+			if S.fly or S.vfly or S.voidhold or S.freecam or h.SeatPart then return end
+			local v = r.AssemblyLinearVelocity
+			local falling = h:GetState() == Enum.HumanoidStateType.Freefall
+			if X.air and falling and h.MoveDirection.Magnitude > 0.1 then
+				local want = h.MoveDirection * h.WalkSpeed
+				local k = math.min(1, dt * 6)
+				r.AssemblyLinearVelocity = Vector3.new(v.X + (want.X - v.X) * k, v.Y, v.Z + (want.Z - v.Z) * k)
+			end
+			if X.safeland and v.Y < -70 then
+				rp.FilterDescendantsInstances = {lp.Character}
+				if workspace:Raycast(r.Position, Vector3.new(0, v.Y * 0.15 - 6, 0), rp) then
+					r.AssemblyLinearVelocity = Vector3.new(v.X, -30, v.Z)
+				end
+			end
+			if X.antilaunch and tpGrace <= 0 and (v.Y > 180 or Vector3.new(v.X, 0, v.Z).Magnitude > 250) then
+				r.AssemblyLinearVelocity = Vector3.zero
+				r.AssemblyAngularVelocity = Vector3.zero
+				toast("Fırlatma engellendi")
 			end
 		end)
+		bind(RS.RenderStepped, function(dt)
+			if not X.camfollow or S.freecam then return end
+			local r, h, c = root(), hum(), cam()
+			if not r or not h or not c or c.CameraType ~= Enum.CameraType.Custom or h.MoveDirection.Magnitude < 0.1 then return end
+			local off = c.CFrame.Position - c.Focus.Position
+			local flat = Vector3.new(off.X, 0, off.Z)
+			local back = -Vector3.new(h.MoveDirection.X, 0, h.MoveDirection.Z)
+			if flat.Magnitude < 1 or back.Magnitude < 0.1 or flat.Unit:Dot(back.Unit) < -0.7 then return end
+			local d = flat.Unit:Lerp(back.Unit, math.min(1, dt * 1.5))
+			if d.Magnitude < 0.05 then return end
+			local pos = c.Focus.Position + d.Unit * flat.Magnitude + Vector3.new(0, off.Y, 0)
+			c.CFrame = CFrame.lookAt(pos, c.Focus.Position)
+		end)
+		bind(lp.CharacterAdded, function()
+			jp0, hooked = nil, nil
+			task.delay(1.5, function()
+				if not alive then return end
+				applyJump()
+				if X.anim then applyAnim() end
+			end)
+		end)
+
+		-- ekrandaki küçük hareket göstergesi
+		local hudL = Instance.new("TextLabel")
+		hudL.Name = "_AM_MoveHud"
+		hudL.Size = UDim2.fromOffset(190, 64)
+		hudL.Position = UDim2.new(1, -200, 0.32, 0)
+		hudL.BackgroundColor3 = Color3.fromRGB(14, 14, 20)
+		hudL.BackgroundTransparency = 0.3
+		hudL.TextColor3 = Color3.new(1, 1, 1)
+		hudL.Font = Enum.Font.GothamMedium
+		hudL.TextSize = 12
+		hudL.Visible = false
+		hudL.Parent = gui
+		corner(hudL, 10)
+
+		------------------------------------------------ OYUNCULAR
+		local P = {}            -- yalnızca sayı/konum tutar; karakter referansı saklanmaz
+		local selA, selB, spec, alertId
+		local function byId(id) return id and Players:GetPlayerByUserId(id) end
+		local function rec(p)
+			local r = P[p.UserId]
+			if not r then
+				r = {first = os.time(), moved = os.clock(), dist = 0, jumps = 0, deaths = 0, hist = {}}
+				P[p.UserId] = r
+			end
+			return r
+		end
+		local function partOf(p)
+			local c = p and p.Character
+			local r = c and c:IsDescendantOf(workspace) and c:FindFirstChild("HumanoidRootPart")
+			return r or nil, c and c:FindFirstChildOfClass("Humanoid")
+		end
+		local function others()
+			local l = {}
+			for _, p in ipairs(Players:GetPlayers()) do if p ~= lp then l[#l + 1] = p end end
+			table.sort(l, function(a, b) return a.Name:lower() < b.Name:lower() end)
+			return l
+		end
+		local function nextPl(id)
+			local l = others()
+			if #l == 0 then toast("Başka oyuncu yok") return id end
+			local i = 0
+			for k, p in ipairs(l) do if p.UserId == id then i = k end end
+			return l[(i % #l) + 1].UserId
+		end
+		local function nm(id)
+			local p = byId(id)
+			return p and (p.DisplayName .. " (@" .. p.Name .. ")") or "seçilmedi"
+		end
+		local function status(p)
+			local r = partOf(p)
+			if not r then return "karakter yüklü değil" end
+			local idle = os.clock() - rec(p).moved
+			return idle < 3 and "hareket ediyor" or ("%d sn'dir duruyor"):format(math.floor(idle))
+		end
+		local function dist(p)
+			local r, me = partOf(p), root()
+			return (r and me) and math.floor((r.Position - me.Position).Magnitude) or nil
+		end
+		local function profile(id)
+			local p = byId(id)
+			if not p then return "Oyuncu seç" end
+			local r, h = partOf(p)
+			local e = rec(p)
+			local d = dist(p)
+			local tool = p.Character and p.Character:FindFirstChildOfClass("Tool")
+			return table.concat({
+				p.DisplayName .. " (@" .. p.Name .. ")",
+				"ID: " .. p.UserId .. " · hesap yaşı: " .. p.AccountAge .. " gün",
+				"Takım: " .. (p.Team and p.Team.Name or "yok"),
+				"Aktiflik: " .. status(p),
+				"Mesafe: " .. (d and (d .. " stud") or "?"),
+				h and ("Can: %.0f · Hız: %.0f"):format(h.Health, r and r.AssemblyLinearVelocity.Magnitude or 0) or "Can: ?",
+				"Elinde: " .. (tool and tool.Name or "yok"),
+				("İzlenen süre: %d dk · yol: %d · zıplama: %d · ölüm: %d"):format(math.floor((os.time() - e.first) / 60), math.floor(e.dist), e.jumps, e.deaths),
+			}, "\n")
+		end
+		local function histText(id)
+			local p = byId(id)
+			if not p then return "Oyuncu seç" end
+			local L = {p.DisplayName .. " geçmiş konumlar (yeni üstte):"}
+			local h = rec(p).hist
+			for i = #h, math.max(1, #h - 29), -1 do L[#L + 1] = h[i] end
+			return table.concat(L, "\n")
+		end
+		local function compare()
+			local a, b = byId(selA), byId(selB)
+			if not a or not b then return "İki oyuncu seç (A ve B)" end
+			local ea, eb = rec(a), rec(b)
+			local function row(t, x, y) return ("%s:  %s  |  %s"):format(t, tostring(x), tostring(y)) end
+			local ra, rb = partOf(a), partOf(b)
+			return table.concat({
+				row("Oyuncu", a.DisplayName, b.DisplayName),
+				row("Hesap yaşı", a.AccountAge, b.AccountAge),
+				row("Mesafe", dist(a) or "?", dist(b) or "?"),
+				row("Alınan yol", math.floor(ea.dist), math.floor(eb.dist)),
+				row("Zıplama", ea.jumps, eb.jumps),
+				row("Ölüm", ea.deaths, eb.deaths),
+				row("Aktiflik", status(a), status(b)),
+				"Aralarındaki mesafe: " .. ((ra and rb) and math.floor((ra.Position - rb.Position).Magnitude) or "?"),
+			}, "\n")
+		end
+		local function stopSpec()
+			spec = nil
+			local h, c = hum(), cam()
+			if h and c then c.CameraSubject = h end
+		end
+		local function toggleSpec()
+			if spec then stopSpec() return end
+			local _, h = partOf(byId(selA))
+			if not h then toast("Seçili oyuncu yüklü değil") return end
+			spec = selA
+			cam().CameraSubject = h
+		end
+		-- favori grupları
+		X.groups = type(X.groups) == "table" and X.groups or {}
+		local GN = {"Favori", "Arkadaş", "İzleme", "Dikkat"}
+		local gi = 1
+		local function grp() X.groups[GN[gi]] = X.groups[GN[gi]] or {} return X.groups[GN[gi]] end
+		local function groupText()
+			local L = {}
+			for _, g in ipairs(GN) do
+				L[#L + 1] = "[" .. g .. "]"
+				local any
+				for id, name in pairs(X.groups[g] or {}) do
+					local on = byId(tonumber(id))
+					L[#L + 1] = "  " .. name .. (on and " · sunucuda" or " · yok")
+					any = true
+				end
+				if not any then L[#L + 1] = "  (boş)" end
+			end
+			return table.concat(L, "\n")
+		end
+		bind(Players.PlayerAdded, function(p)
+			local g = X.groups["İzleme"]
+			if g and g[tostring(p.UserId)] then toast("İzleme listesinden biri girdi: " .. p.DisplayName) end
+		end)
+
+		-- oyuncu kartı: avatar resmi (karaktere dokunmaz)
+		H.picBoxes = {}
+		local pics = {}
+		local function picMaker(body, _, ri)
+			local img = Instance.new("ImageLabel")
+			img.Size = UDim2.new(1, -4, 0, 150)
+			img.BackgroundTransparency = 1
+			img.ScaleType = Enum.ScaleType.Fit
+			img.LayoutOrder = ri
+			img.Parent = body
+			pics[#pics + 1] = img
+			local dummy = Instance.new("TextLabel")
+			return nil, dummy
+		end
+		local function setPics()
+			for _, img in ipairs(pics) do
+				img.Image = selA and ("rbxthumb://type=Avatar&id=" .. selA .. "&w=420&h=420") or ""
+			end
+		end
+
+		H.plpBoxes, H.phBoxes, H.grpBoxes, H.cmpBoxes, H.mvBoxes, H.ncBoxes, H.ssBoxes = {}, {}, {}, {}, {}, {}, {}
+		local function refreshPl() setPics() kick(H.plpBoxes) kick(H.phBoxes) kick(H.cmpBoxes) end
+
+		local acc, posAcc = 0, 0
+		task.spawn(function()
+			while alive do
+				task.wait(0.5)
+				local ok, err = pcall(function()
+					acc += 1
+					local r, h = root(), hum()
+					if h then hook(h) end
+					if r and acc % 4 == 0 then
+						B.moveHist[#B.moveHist + 1] = {t = os.clock(), p = r.Position}
+						if #B.moveHist > 90 then table.remove(B.moveHist, 1) end
+					end
+					if (tonumber(X.jump) or 0) > 0 and h and h.JumpPower ~= X.jump then applyJump() end
+					hudL.Visible = X.hud == true
+					if hudL.Visible and r and h then
+						local v = r.AssemblyLinearVelocity
+						hudL.Text = ("Hız %.0f · %s\n%.0f, %.0f, %.0f\n%s · zıplama %d"):format(v.Magnitude, compass(Vector3.new(v.X, 0, v.Z)), r.Position.X, r.Position.Y, r.Position.Z, h:GetState().Name, B.jumps)
+					end
+					posAcc += 1
+					for _, p in ipairs(Players:GetPlayers()) do
+						if p ~= lp then
+							local e = rec(p)
+							local pr, ph = partOf(p)
+							if pr then
+								local pos = pr.Position
+								if e.pos then
+									local d = (pos - e.pos).Magnitude
+									if d > 1 and d < 100 then e.dist += d e.moved = os.clock() end
+									if d > 5 and alertId == p.UserId and os.clock() - (e.al or 0) > 8 then
+										e.al = os.clock()
+										toast(p.DisplayName .. " hareket etti")
+									end
+								end
+								e.pos = pos
+								local up = pr.AssemblyLinearVelocity.Y > 25
+								if up and not e.up then e.jumps += 1 end
+								e.up = up
+								if posAcc % 20 == 0 then
+									e.hist[#e.hist + 1] = ("%s  %.0f, %.0f, %.0f"):format(os.date("%H:%M:%S"), pos.X, pos.Y, pos.Z)
+									if #e.hist > 100 then table.remove(e.hist, 1) end
+								end
+							else
+								e.pos = nil
+							end
+							if ph then
+								local dead = ph.Health <= 0
+								if dead and not e.dead then e.deaths += 1 end
+								e.dead = dead
+							end
+						end
+					end
+					if spec then
+						local _, sh = partOf(byId(spec))
+						if sh then cam().CameraSubject = sh else stopSpec() end
+					end
+					if acc % 4 == 0 then kick(H.mvBoxes) kick(H.plpBoxes) kick(H.ssBoxes) end
+				end)
+				if not ok and not H.v400err then H.v400err = true warn("[AdminMenu] v400: " .. tostring(err)) end
+			end
+		end)
+
+		------------------------------------------------ MENÜ
+		local notes = {}
+		local oldHook = toastHook
+		toastHook = function(msg, src)
+			notes[#notes + 1] = os.date("%H:%M:%S") .. "  " .. tostring(msg)
+			if #notes > 80 then table.remove(notes, 1) end
+			return oldHook(msg, src)
+		end
+		local function notesText()
+			local L = {}
+			for i = #notes, math.max(1, #notes - 29), -1 do L[#L + 1] = notes[i] end
+			return #L > 0 and table.concat(L, "\n") or "Bildirim yok"
+		end
+		local started = os.time()
+		local function sessionText()
+			return table.concat({
+				"Oturum süresi: " .. math.floor((os.time() - started) / 60) .. " dk",
+				"Oyun: " .. game.PlaceId,
+				"Sunucu: " .. tostring(game.JobId):sub(1, 18),
+				"Oyuncu: " .. #Players:GetPlayers() .. "/" .. Players.MaxPlayers,
+				"Menü sürümü: " .. H.VER,
+				"Yüklenemeyen bölüm: " .. #H.fails,
+			}, "\n")
+		end
+		local function place() if H.place2 then H.place2() end save() end
+		local function step(key, delta, lo, hi, def)
+			X[key] = math.clamp((tonumber(X[key]) or def) + delta, lo, hi)
+			place()
+		end
+		local function alpha(d)
+			UI.bdt = math.clamp((UI.bdt or 0.12) + d, 0, 0.9)
+			if H.bd2 then H.bd2.BackgroundTransparency = UI.bdt end
+			save()
+			toast("Arka plan saydamlığı %" .. math.floor(UI.bdt * 100))
+		end
+		local function perf(on)
+			if on then
+				X.prev = {noanim = UI.noanim == true, bgmode = UI.bgmode or 0}
+				UI.noanim, UI.bgmode, X.noaurora = true, 0, true
+			elseif X.prev then
+				UI.noanim, UI.bgmode, X.noaurora = X.prev.noanim, X.prev.bgmode, nil
+				X.prev = nil
+			end
+			H.bgApply()
+			save()
+		end
+
+		------------------------------------------------ SAYFALAR
+		local animList = {"Yok", "Ninja", "Zombi", "Robot", "Havada", "Havali"}
+		local animId = ""
+		local KB = {{"fly", "Fly"}, {"noclip", "Noclip"}, {"speed", "Hız"}, {"infjump", "Sonsuz Zıplama"}, {"esp", "ESP"}, {"freecam", "Serbest Kamera"}}
+		local kbi = 1
+		table.insert(H.TOOLS2, {page = "Hareketler", cards = {
+			{title = "Hareket", rows = {
+				{"btn", function() return "Zıplama gücü: " .. ((tonumber(X.jump) or 0) > 0 and X.jump or "oyunun") end, function()
+					local l = {0, 50, 70, 90, 120, 160}
+					local i = table.find(l, X.jump or 0) or 1
+					X.jump = l[(i % #l) + 1]
+					applyJump() save()
+					return "Zıplama gücü: " .. (X.jump > 0 and X.jump or "oyunun")
+				end},
+				tg("Havada kontrol", "air"),
+				tg("İniş dengeleyici", "stab"),
+				tg("Güvenli iniş", "safeland"),
+				tg("Anti-Launch", "antilaunch"),
+				tg("Ekran göstergesi", "hud"),
+				{"btn", "10 sn önceki yerime", function() goHist(10) end},
+				{"btn", "30 sn önceki yerime", function() goHist(30) end},
+				{"btn", "Hareketleri Sıfırla", reset},
+			}},
+			{title = "Kamera ve Animasyon", rows = {
+				tg("Kamera takibi", "camfollow"),
+				{"btn", function() return "Kamera uzaklığı: " .. ((tonumber(X.camd) or 0) > 0 and X.camd or "serbest") end, function()
+					local l = {0, 10, 20, 30, 50, 80}
+					local i = table.find(l, X.camd or 0) or 1
+					X.camd = l[(i % #l) + 1]
+					applyZoom() save()
+					return "Kamera uzaklığı: " .. (X.camd > 0 and X.camd or "serbest")
+				end},
+				cyc("Yürüyüş", "anim", animList, function() applyAnim() end),
+				{"box", "Animasyon ID (ön izleme)", function() return animId end, function(t) animId = t end},
+				{"btn", "Animasyonu Ön İzle", function() preview(animId) end},
+				{"btn", function() return "Tuş atanacak: " .. KB[kbi][2] end, function() kbi = (kbi % #KB) + 1 return "Tuş atanacak: " .. KB[kbi][2] end},
+				{"btn", "Klavye Tuşu Ata (PC)", function()
+					H.BIND.pending = KB[kbi][1]
+					toast("Şimdi bir tuşa bas (Esc: kaldır)")
+				end},
+			}},
+			{title = "Profil ve Durum", rows = {
+				{"btn", "Hazır: Normal", function() loadSet(PRESETS.Normal) toast("Normal") end},
+				{"btn", "Hazır: Parkur", function() loadSet(PRESETS.Parkur) toast("Parkur") end},
+				{"btn", "Hazır: Güvenli", function() loadSet(PRESETS["Güvenli"]) toast("Güvenli") end},
+				{"btn", "Hazır: Geniş Kamera", function() loadSet(PRESETS["Geniş Kamera"]) toast("Geniş kamera") end},
+				{"btn", function() return "Profil yuvası: " .. slot end, function() slot = slot % 3 + 1 return "Profil yuvası: " .. slot end},
+				{"btn", "Profili Kaydet", function()
+					local set = {}
+					for _, k in ipairs(MOVEKEYS) do set[k] = X[k] end
+					X.profiles["p" .. slot] = set save() toast("Profil " .. slot .. " kaydedildi")
+				end},
+				{"btn", "Profili Yükle", function()
+					local set = X.profiles["p" .. slot]
+					if set then loadSet(set) toast("Profil " .. slot .. " yüklendi") else toast("Bu yuva boş") end
+				end},
+				{"report", "Karakter durumu", infoText, H.mvBoxes},
+			}},
+		}})
+		table.insert(H.TOOLS2, {page = "Oyuncular+", cards = {
+			{title = "Seç", rows = {
+				{"box", "Oyuncu bul (ad yaz)", function() return "" end, function(t)
+					t = t:lower()
+					if t == "" then return end
+					for _, p in ipairs(others()) do
+						if p.Name:lower():find(t, 1, true) or p.DisplayName:lower():find(t, 1, true) then
+							selA = p.UserId refreshPl() toast("Seçildi: " .. p.DisplayName) return
+						end
+					end
+					toast("Bulunamadı")
+				end},
+				{"btn", function() return "A: " .. nm(selA) end, function() selA = nextPl(selA) refreshPl() return "A: " .. nm(selA) end},
+				{"report", "Avatar", function() return "" end, H.picBoxes, picMaker},
+				{"btn", function() return spec and "İzlemeyi Bırak" or "Seçileni İzle" end, function() toggleSpec() end},
+				{"btn", function() return "Hareket uyarısı: " .. onoff(alertId ~= nil and alertId == selA) end, function()
+					if alertId == selA then alertId = nil else alertId = selA end
+					return "Hareket uyarısı: " .. onoff(alertId ~= nil and alertId == selA)
+				end},
+				{"btn", "Nota Ekle", function()
+					local p = byId(selA)
+					if p and H.notePanel then H.notePanel(p.Name) else toast("Oyuncu seç") end
+				end},
+			}},
+			{title = "Profil ve İstatistik", w = 1.5, rows = {
+				{"report", "Profil", function() return profile(selA) end, H.plpBoxes},
+				{"report", "Geçmiş", function() return histText(selA) end, H.phBoxes},
+			}},
+			{title = "Karşılaştır", rows = {
+				{"btn", function() return "B: " .. nm(selB) end, function() selB = nextPl(selB) kick(H.cmpBoxes) return "B: " .. nm(selB) end},
+				{"report", "Karşılaştırma", compare, H.cmpBoxes},
+			}},
+			{title = "Favori Grupları", rows = {
+				{"btn", function() return "Grup: " .. GN[gi] end, function() gi = gi % #GN + 1 return "Grup: " .. GN[gi] end},
+				{"btn", "Seçileni Gruba Ekle", function()
+					local p = byId(selA)
+					if not p then toast("Oyuncu seç") return end
+					grp()[tostring(p.UserId)] = p.DisplayName .. " (@" .. p.Name .. ")"
+					save() kick(H.grpBoxes)
+				end},
+				{"btn", "Seçileni Gruptan Çıkar", function() if selA then grp()[tostring(selA)] = nil save() kick(H.grpBoxes) end end},
+				{"report", "Gruplar", groupText, H.grpBoxes},
+			}},
+		}})
+		table.insert(H.TOOLS2, {page = "Menü", cards = {
+			{title = "Boyut ve Konum", rows = {
+				{"btn", "Büyüt", function() step("msc", 0.05, 0.6, 1.2, 1) end},
+				{"btn", "Küçült", function() step("msc", -0.05, 0.6, 1.2, 1) end},
+				{"btn", "Kompakt (küçük ekran)", function() X.msc = 0.8 X.mox, X.moy = 0, 0 place() end},
+				{"btn", "Sola", function() step("mox", -20, -300, 300, 0) end},
+				{"btn", "Sağa", function() step("mox", 20, -300, 300, 0) end},
+				{"btn", "Yukarı", function() step("moy", -20, -200, 200, 0) end},
+				{"btn", "Aşağı", function() step("moy", 20, -200, 200, 0) end},
+				{"btn", "Boyut/Konum Sıfırla", function() X.msc, X.mox, X.moy = nil, nil, nil place() end},
+			}},
+			{title = "Görünüm", rows = {
+				{"btn", "Daha Saydam", function() alpha(0.1) end},
+				{"btn", "Daha Koyu", function() alpha(-0.1) end},
+				tg("Canlı ışıklar kapalı", "noaurora"),
+				tg("Performans modu", "perf", perf),
+				{"btn", "Açılışı Önizle", function() H.splashShow(true) end},
+			}},
+			{title = "Bildirim Merkezi", w = 1.4, rows = {
+				{"report", "Son bildirimler", notesText, H.ncBoxes},
+				{"btn", "Yenile", function() kick(H.ncBoxes) end},
+				{"btn", "Temizle", function() table.clear(notes) kick(H.ncBoxes) end},
+			}},
+			{title = "Oturum", rows = {
+				{"report", "Oturum bilgisi", sessionText, H.ssBoxes},
+				{"btn", "Sunucu ID Kopyala", function()
+					if typeof(setclipboard) == "function" then setclipboard(tostring(game.JobId)) toast("Kopyalandı") else toast("Pano yok") end
+				end},
+			}},
+		}})
+		applyJump()
+		if (tonumber(X.camd) or 0) > 0 then applyZoom() end
+		if X.anim and X.anim ~= "Yok" then task.delay(1, applyAnim) end
+	end)
+
+	-- v4.0: büyük mesaj arşivi (diske yazar, belleği doldurmaz; en fazla ~1.000.000 mesaj)
+	H.safe("v401", function()
+		local kick = H.kick
+		local PER, MAXP = 5000, 200
+		local IDX = "AdminMenu_arsiv_idx.txt"
+		local can = typeof(appendfile) == "function" and typeof(readfile) == "function" and typeof(writefile) == "function" and typeof(isfile) == "function"
+		local function fname(n) return "AdminMenu_arsiv_" .. n .. ".txt" end
+		local first, last, cnt = 1, 1, 0
+		local buf = {}
+		if can then
+			pcall(function()
+				if isfile(IDX) then
+					local a, b = readfile(IDX):match("(%d+),(%d+)")
+					if a then first, last = tonumber(a), tonumber(b) end
+				end
+				if isfile(fname(last)) then
+					local _, n = readfile(fname(last)):gsub("\n", "")
+					cnt = n
+				end
+			end)
+		end
+		local function flush()
+			if not can or #buf == 0 then return end
+			local ok = pcall(function()
+				local i = 1
+				while i <= #buf do
+					if cnt >= PER then last += 1 cnt = 0 if isfile(fname(last)) then writefile(fname(last), "") end end
+					local n = math.min(PER - cnt, #buf - i + 1)
+					local chunk = table.concat(buf, "\n", i, i + n - 1) .. "\n"
+					if isfile(fname(last)) then appendfile(fname(last), chunk) else writefile(fname(last), chunk) end
+					cnt += n
+					i += n
+				end
+				while last - first + 1 > MAXP do
+					if typeof(delfile) == "function" and isfile(fname(first)) then delfile(fname(first)) end
+					first += 1
+				end
+				writefile(IDX, first .. "," .. last)
+			end)
+			if ok then table.clear(buf) end
+		end
+		local oldKeep = H.keep
+		if oldKeep then
+			H.keep = function(name, text, tag, uid)
+				local before = H.saved and H.saved[#H.saved]
+				oldKeep(name, text, tag, uid)
+				local e = H.saved and H.saved[#H.saved]
+				if can and not H.test and e and e ~= before then
+					buf[#buf + 1] = os.date("%Y-%m-%d %H:%M:%S", e.t) .. "\t" .. (e.n:gsub("[\t\n\r]", " ")) .. "\t" .. (e.m:gsub("[\t\n\r]", " "))
+					if #buf > 5000 then table.remove(buf, 1) end
+				end
+			end
+		end
+		task.spawn(function()
+			while alive do task.wait(6) flush() end
+		end)
+		gui.Destroying:Connect(function() flush() end)
+
+		H.arsBoxes = {}
+		local page, part, query, results = 1, nil, "", nil
+		local searching = false
+		local function lines(n)
+			local out = {}
+			pcall(function()
+				if isfile(fname(n)) then
+					for l in readfile(fname(n)):gmatch("[^\n]+") do out[#out + 1] = l end
+				end
+			end)
+			return out
+		end
+		local function pretty(l)
+			local t, n, m = l:match("^([^\t]*)\t([^\t]*)\t(.*)$")
+			if not t then return l end
+			return ("%s · %s\n   %s"):format(t:sub(6), n, m)
+		end
+		local function text()
+			if not can then return "Bu executor dosyaya ekleme (appendfile) desteklemiyor; arşiv çalışmıyor." end
+			local L = {}
+			if results then
+				L[1] = ("Arama \"%s\": %d sonuç%s"):format(query, #results, searching and " (aranıyor...)" or "")
+				for i = (page - 1) * 40 + 1, math.min(page * 40, #results) do L[#L + 1] = pretty(results[i]) end
+				L[#L + 1] = ("Sayfa %d/%d"):format(page, math.max(1, math.ceil(#results / 40)))
+			else
+				part = math.clamp(part or last, first, last)
+				local all = lines(part)
+				local pages = math.max(1, math.ceil(#all / 40))
+				page = math.clamp(page, 1, pages)
+				L[1] = ("Toplam yaklaşık %d mesaj · bölüm %d/%d · sayfa %d/%d (yeni üstte)"):format((last - first) * PER + cnt, part - first + 1, last - first + 1, page, pages)
+				for i = #all - (page - 1) * 40, math.max(1, #all - page * 40 + 1), -1 do
+					if all[i] then L[#L + 1] = pretty(all[i]) end
+				end
+			end
+			return table.concat(L, "\n")
+		end
+		local function search(q)
+			if searching then return end
+			query, page = q, 1
+			if q == "" then results = nil kick(H.arsBoxes) return end
+			results, searching = {}, true
+			task.spawn(function()
+				pcall(function()
+					flush()
+					local low = q:lower()
+					for n = last, first, -1 do
+						local all = lines(n)
+						for i = #all, 1, -1 do
+							if all[i]:lower():find(low, 1, true) then results[#results + 1] = all[i] end
+							if #results >= 400 then return end
+						end
+						task.wait()
+						if not alive then return end
+					end
+				end)
+				searching = false
+				kick(H.arsBoxes)
+			end)
+		end
+		local function go(d) page = math.max(1, page + d) kick(H.arsBoxes) end
+		table.insert(H.TOOLS2, {page = "Büyük Arşiv", cards = {
+			{title = "Gez", rows = {
+				{"box", "Ara (ad veya kelime)", function() return query end, search},
+				{"btn", "Sonraki Sayfa", function() go(1) end},
+				{"btn", "Önceki Sayfa", function() go(-1) end},
+				{"btn", "Daha Eski Bölüm", function() part = (part or last) - 1 page = 1 results = nil kick(H.arsBoxes) end},
+				{"btn", "Daha Yeni Bölüm", function() part = (part or last) + 1 page = 1 results = nil kick(H.arsBoxes) end},
+				{"btn", "Yenile", function() flush() results = nil part, page = nil, 1 kick(H.arsBoxes) end},
+				{"btn", "Ekrandakini Kopyala", function()
+					if typeof(setclipboard) == "function" then setclipboard(text()) toast("Kopyalandı") else toast("Pano yok") end
+				end},
+			}},
+			{title = "Ön İzleme", w = 2.4, rows = {
+				{"report", "Arşiv ön izleme", text, H.arsBoxes},
+				{"btn", "Büyük Aç", function() H.viewer("Büyük Arşiv", text()) end},
+			}},
+		}})
 	end)
 
 	-- Menü 1 sayfaları
@@ -12297,6 +12962,46 @@ H.m2ok, H.m2err = pcall(function()
 		H.partAdd(bd)
 	end
 
+	do
+		-- boyut / konum
+		root2.AnchorPoint = Vector2.new(0.5, 0.5)
+		function H.place2()
+			local X = type(UI.hx) == "table" and UI.hx or {}
+			root2.Position = UDim2.new(0.5, tonumber(X.mox) or 0, 0.5, tonumber(X.moy) or 0)
+			local sc = root2:FindFirstChild("_AM_SC")
+			if not sc then
+				sc = Instance.new("UIScale")
+				sc.Name = "_AM_SC"
+				sc.Parent = root2
+			end
+			sc.Scale = tonumber(X.msc) or 1
+			root2:SetAttribute("AMScale", sc.Scale)
+		end
+		H.place2()
+		-- yavaşça süzülen ışıklar (arka plan)
+		local aurora = mk("Frame", {Name = "Aurora", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 0}, root2)
+		local COLS = {Color3.fromRGB(120, 80, 255), Color3.fromRGB(0, 200, 220), Color3.fromRGB(255, 70, 160), Color3.fromRGB(60, 120, 255)}
+		local orbs = {}
+		for i = 1, 4 do
+			local o = mk("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(180 + i * 30, 180 + i * 30), BackgroundColor3 = COLS[i], BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 0}, aurora)
+			corner(o, 200)
+			orbs[i] = o
+		end
+		local acc = 0
+		bind(RS.Heartbeat, function(dt)
+			acc += dt
+			if acc < 1 / 30 then return end
+			acc = 0
+			local X = type(UI.hx) == "table" and UI.hx or {}
+			aurora.Visible = not X.noaurora
+			if not root2.Visible or not aurora.Visible then return end
+			local t = os.clock() * 0.12
+			for i, o in ipairs(orbs) do
+				o.Position = UDim2.fromScale(0.5 + math.sin(t * (1 + i * 0.3) + i * 2) * 0.42, 0.5 + math.cos(t * (0.8 + i * 0.2) + i) * 0.38)
+			end
+		end)
+	end
+
 	local ttl = label(root2, {
 		Position = UDim2.fromOffset(14, 4), Size = UDim2.fromOffset(96, 20), Text = "Admin Menü",
 		Font = Enum.Font.GothamBold, TextSize = 15,
@@ -12355,8 +13060,8 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Arşiv", "Görsel", "ESP", "Görünmeyen", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Tehlike", "Hatalar", "Teşhis", "Log", "Ayar"}
-	local TAB_GROUP_END = {["Arkadaş"] = true, ["Arşiv"] = true, Kontrol = true, Void = true, Eklentiler = true, Tehlike = true}
+	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Büyük Arşiv", "Görsel", "ESP", "Oyuncular+", "Hareketler", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Hatalar", "Log", "Menü", "Ayar"}
+	local TAB_GROUP_END = {["Arkadaş"] = true, ["Büyük Arşiv"] = true, Kontrol = true, Void = true, Eklentiler = true, ["Uyarılar"] = true}
 
 	function M.show(name)
 		M.page = name
@@ -12789,6 +13494,21 @@ H.m2ok, H.m2err = pcall(function()
 	local allTools = {}
 	for _, p0 in ipairs(H.TOOLS or {}) do allTools[#allTools + 1] = p0 end
 	for _, p0 in ipairs(H.TOOLS2 or {}) do allTools[#allTools + 1] = p0 end
+	do
+		local MERGE = {Tehlike = "Uyarılar", ["Teşhis"] = "Hatalar", ["Arşiv"] = "Kaydedilenler"}
+		local order, byName = {}, {}
+		for _, pg in ipairs(allTools) do
+			local name = MERGE[pg.page] or pg.page
+			local g = byName[name]
+			if not g then
+				g = {page = name, cards = {}}
+				byName[name] = g
+				order[#order + 1] = g
+			end
+			for _, c in ipairs(pg.cards) do g.cards[#g.cards + 1] = c end
+		end
+		allTools = order
+	end
 	for _, pg in ipairs(allTools) do
 		local page = pages2[pg.page]
 		if page then
@@ -12797,10 +13517,17 @@ H.m2ok, H.m2err = pcall(function()
 			local tw = 0
 			for _, c0 in ipairs(pg.cards) do tw += (c0.w or 1) end
 			local usable = 1 - gap * (n - 1)
+			local host = page
+			if n > 3 then
+				host = mk("ScrollingFrame", {
+					Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+					ScrollingDirection = Enum.ScrollingDirection.X, CanvasSize = UDim2.fromScale(n / 3, 0),
+				}, page)
+			end
 			local xcur = 0
 			for ci, cd in ipairs(pg.cards) do
 				local w = usable * (cd.w or 1) / tw
-				local _, body = card(page, cd.title, xcur, w, 0, 1)
+				local _, body = card(host, cd.title, xcur, w, 0, 1)
 				xcur += w + gap
 				for ri, row in ipairs(cd.rows) do
 					local k = row[1]

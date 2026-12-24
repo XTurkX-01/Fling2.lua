@@ -1,9 +1,9 @@
 {
-  "ver": "3.18.0",
+  "ver": "4.0.0",
   "date": "2026-12-24",
   "notes": [
-    "Görünmeyen oyuncular sekmesi",
-    "nil value hataları düzeltildi",
-    "Kayıp Karakteri Bağla kaldırıldı, akış istekleri seyreltildi"
+    "Hareketler, Oyuncular+, Büyük Arşiv, Menü sekmeleri",
+    "Sekmeler sadeleşti",
+    "Yeni açılış ve görünüm"
   ]
 }
