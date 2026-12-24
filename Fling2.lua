@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.16.1"
+H.VER = "3.16.2"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4091,6 +4091,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.16.2", "2026-12-24", {
+		"Test modunda kayıtlı ayarlar artık uygulanmıyor; otomatik test ayarları tek tek açıyor",
+	}},
 	{"3.16.1", "2026-12-24", {
 		"Otomatik test en az 5 oyuncu olmadan karar vermez",
 	}},
@@ -13316,12 +13319,28 @@ H.step("11-araclar")
 ------------------------------------------------------------
 -- BAŞLANGIÇ: kayıtlı ayarları uygula, arayüzü eşitle
 ------------------------------------------------------------
-if saved and type(saved.S) == "table" then
+if not H.test and saved and type(saved.S) == "table" then
 	for _, k in ipairs(FLAGS) do
 		if not NOSAVE[k] and type(saved.S[k]) == "boolean" then S[k] = saved.S[k] end
 	end
 end
-H.step("A-ayar")
+if H.test == 3 then
+	-- kayıtlı açık ayarları tek tek aç: hangisinden sonra bozulduğunu bul
+	local ui = {quickbar = true, toast = true, counterbtn = true, v2btn = true, hud = true, clock = true, kwalert = true,
+		friendnote = true, targetlog = true, susalert = true, friendon = true, friendbell = true, flypanel = true,
+		saveall = true, sfx = true, chatfilter = true, inspect = true}
+	local list = {}
+	for _, k in ipairs(FLAGS) do
+		if not NOSAVE[k] and H.testSaved and H.testSaved[k] == true then
+			if ui[k] then S[k] = true else list[#list + 1] = k end
+		end
+	end
+	H.step("A-arayuz-ayarlari")
+	for _, k in ipairs(list) do
+		S[k] = true
+		H.step("ayar:" .. k)
+	end
+end
 if H.test == 3 then
 	-- anahtarları 8'erli gruplar halinde uygula ve her grubu dene
 	local keys = {}
