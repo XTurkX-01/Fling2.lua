@@ -163,7 +163,8 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.12.0"
+H.VER = "3.12.1"
+H.t0 = os.clock()
 function H.partAdd() end
 function H.backup() end
 function H.restore() end
@@ -3928,6 +3929,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.12.1", "2026-12-23", {
+		"Tam tarama: Hatalar durumundaki çalışma süresi hep 0 görünüyordu, düzeldi",
+	}},
 	{"3.12.0", "2026-12-23", {
 		"Yeni 'Görünmeyen' sekmesi: kim neden yüklü değil, Yüklemeyi Zorla, son konuma git/dön, temiz test, Rejoin",
 		"'attempt to call a nil value' hataları düzeldi (Hatalar, Harita Raporu, Yakın Oyuncular, Eklentiler)",
