@@ -163,15 +163,15 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.14.0"
+H.VER = "3.15.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
-if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 then H.test = nil end
+if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
 if H.test then H.VER = H.VER .. " TEST" .. H.test end
 -- AM_TEST = 3: OTOMATİK ARAMA. Her aşamada seni uzağa ışınlayıp geri getirir ve
 -- çevrendeki oyuncuların geri yüklenip yüklenmediğini sayar.
 function H.step(label)
-	if H.test ~= 3 then return end
+	if H.test ~= 3 and not H.auto then return end
 	local RunGui
 	if not H.stepLbl then
 		pcall(function()
@@ -210,6 +210,21 @@ function H.step(label)
 		pcall(function() if typeof(setclipboard) == "function" then setclipboard("AM TEST 3: " .. msg .. " | " .. table.concat(H.stepLog, "  ")) end end)
 		while true do task.wait(60) end
 	end
+	H.halt = halt
+	-- yürür gibi (kare kare) git: ani ışınlanma yerine gerçek uzaklaşmaya benzer
+	local function glide(goal)
+		local t0 = os.clock()
+		while os.clock() - t0 < 30 do
+			local dt = game:GetService("RunService").Heartbeat:Wait()
+			local r = myRoot()
+			if not r then return end
+			local d = goal - r.Position
+			local stepLen = 120 * math.min(dt, 0.1)
+			r.AssemblyLinearVelocity = Vector3.zero
+			if d.Magnitude <= stepLen then r.CFrame = CFrame.new(goal) * r.CFrame.Rotation return end
+			r.CFrame = CFrame.new(r.Position + d.Unit * stepLen) * r.CFrame.Rotation
+		end
+	end
 	if not workspace.StreamingEnabled then halt("Bu oyunda akış kapalı, test yapılamaz.") end
 	-- yakında en az 3 oyuncu olana kadar bekle
 	local set, home
@@ -223,24 +238,27 @@ function H.step(label)
 		end
 		if #set < 3 then show(("Kalabalık bir yere git ve bekle (yakında %d/3 oyuncu)"):format(#set)) task.wait(1) end
 	until #set >= 3
-	show("3 saniye sonra ışınlanacaksın, dokunma") task.wait(3)
+	show("3 saniye sonra uzaklaşacaksın, dokunma") task.wait(3)
 	local r = myRoot()
 	local back = r.CFrame
 	local plat = Instance.new("Part")
 	plat.Name = "_AM_TestPlat"
 	plat.Anchored = true
 	plat.Size = Vector3.new(60, 2, 60)
-	plat.CFrame = CFrame.new(back.Position + Vector3.new(1500, 60, 0))
+	plat.CFrame = CFrame.new(back.Position + Vector3.new(700, 60, 0))
 	plat.Parent = workspace
-	r.AssemblyLinearVelocity = Vector3.zero
-	r.CFrame = plat.CFrame + Vector3.new(0, 5, 0)
-	show("Uzakta bekleniyor (12 sn)") task.wait(12)
+	show("Uzaklaşılıyor")
+	local up = back.Position + Vector3.new(0, 65, 0)
+	local far = plat.Position + Vector3.new(0, 5, 0)
+	glide(up) glide(far)
+	show("Uzakta bekleniyor (8 sn)") task.wait(8)
 	local gone = 0
 	for _, p in ipairs(set) do if not loaded(p) then gone += 1 end end
 	r = myRoot()
-	if r then r.AssemblyLinearVelocity = Vector3.zero r.CFrame = back end
+	show("Geri yürünüyor")
+	glide(up) glide(back.Position)
 	plat:Destroy()
-	show("Geri dönüldü, yüklenme bekleniyor (15 sn)") task.wait(15)
+	show("Geri dönüldü, yüklenme bekleniyor (12 sn)") task.wait(12)
 	local total, ok = 0, 0
 	for _, p in ipairs(set) do
 		if p.Parent then
@@ -249,7 +267,10 @@ function H.step(label)
 		end
 	end
 	H.stepLog[#H.stepLog + 1] = ("[%s: %d/%d]"):format(label, ok, total)
-	if gone == 0 then halt("Uzaklaşınca kimse kaybolmadı; test bu yerde sonuç vermiyor.") end
+	if gone == 0 then
+		if label == "0-bos" or label == "hepsi-kapali" then halt("Uzaklaşınca kimse kaybolmadı; test bu yerde sonuç vermiyor.") end
+		H.stepLog[#H.stepLog] = "[" .. label .. ": uzaklaşma engellendi]"
+	end
 	if total > 0 and ok / total < 0.34 then halt("BOZAN AŞAMA: " .. label .. " (" .. ok .. "/" .. total .. " geri geldi)") end
 	if label == "12-son" then halt("Hiçbir aşamada bozulmadı.") end
 	show("Bu aşama temiz, devam ediliyor") task.wait(2)
@@ -417,6 +438,7 @@ if H.test then
 	for k in pairs(S) do S[k] = false end
 	S.hud, S.toast = true, true
 	H.resetting = true
+	H.testSaved = saved and saved.S
 elseif saved then H.merge(saved) end
 for kn, f in pairs(KEYS) do H.keyOf[f] = kn end
 
@@ -4074,6 +4096,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.15.0", "2026-12-24", {
+		"AM_TEST = 4: yürüyerek uzaklaşma testi, kayıtlı ayarlar tek tek",
+	}},
 	{"3.14.0", "2026-12-24", {
 		"AM_TEST = 3: yüklenmeyi bozan aşamayı otomatik arayan test",
 	}},
@@ -13319,3 +13344,18 @@ if UI.seen ~= H.VER then
 end
 dirty = false
 H.step("12-son")
+-- AM_TEST = 4: hepsi tek seferde. Önce her şey kapalı, sonra kayıtlı açık ayarların tek tek açılır.
+if H.test == 4 then
+	H.auto = true
+	H.step("hepsi-kapali")
+	local skip = {fly = true, noclip = true, speed = true, infjump = true, voidhold = true, parrot = true, freecam = true,
+		vfly = true, vnoclip = true, vspin = true, cspin = true, orbit = true, afkmode = true, hud = true, toast = true}
+	local list = {}
+	for k, v in pairs(H.testSaved or {}) do if v == true and not skip[k] and T[k] then list[#list + 1] = k end end
+	table.sort(list)
+	for _, k in ipairs(list) do
+		pcall(T[k], true)
+		H.step(k)
+	end
+	H.halt(("Bitti: %d açık ayar tek tek denendi, hiçbirinde bozulmadı."):format(#list))
+end
