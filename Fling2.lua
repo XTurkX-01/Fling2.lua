@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.17.0"
+H.VER = "3.17.1"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4103,6 +4103,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.17.1", "2026-12-24", {
+		"Otomatik test ESP seçeneklerini tek tek deniyor",
+	}},
 	{"3.17.0", "2026-12-24", {
 		"KÖK NEDEN: ESP vurgu/kutu nesneleri oyuncuların karakterinin içine konuyordu; uzaklaşıp dönünce yüklenmiyorlardı. Artık ayrı yerel klasörde",
 	}},
@@ -13354,10 +13357,25 @@ if H.test == 3 then
 			if ui[k] then S[k] = true else list[#list + 1] = k end
 		end
 	end
-	H.step("A-arayuz-ayarlari")
+	-- önceki turda temiz geçenler: açılır ama tek tek denenmez
+	local passed = {zoom = true, antifling = true, anticar = true, antiseat = true, antivoid = true,
+		antiragdoll = true, antisit = true, antitp = true, antisound = true, antiafk = true}
 	for _, k in ipairs(list) do
-		S[k] = true
-		H.step("ayar:" .. k)
+		if passed[k] then
+			S[k] = true
+		elseif k == "esp" then
+			local opts = {"name", "dist", "hp", "sus", "hl", "box", "tr"}
+			for _, o in ipairs(opts) do UI.ev[o] = false end
+			S.esp = true
+			H.step("esp-hepsi-kapali")
+			for _, o in ipairs(opts) do
+				UI.ev[o] = true
+				H.step("esp-" .. o)
+			end
+		else
+			S[k] = true
+			H.step("ayar:" .. k)
+		end
 	end
 end
 if H.test == 3 then
