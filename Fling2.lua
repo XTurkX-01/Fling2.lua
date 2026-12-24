@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.12.3"
+H.VER = "3.13.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 then H.test = nil end
@@ -373,9 +373,21 @@ local function isFx(d)
 	return d:IsA("ParticleEmitter") or d:IsA("Smoke") or d:IsA("Fire")
 		or d:IsA("Sparkles") or d:IsA("Trail") or d:IsA("Beam") or d:IsA("Light")
 end
+local function release(p)
+	local e = cache[p]
+	if not e then return end
+	if e.conn then e.conn:Disconnect() end
+	cache[p] = nil
+end
+local function needCache(p)
+	return S.antidev or S.antifling or S.antifling2 or S.anticlickfling or S.antilag or S.antisound
+		or S.antiattach or S.devlaganti or H.blk(p)
+end
 local function scan(p)
 	local parts, fx, snd, joints = {}, {}, {}, {}
 	local c = p.Character
+	-- akıştan çıkmış karakterin parçalarını elde tutma (yeniden yüklenmeyi engelleyebilir)
+	if not c or not c:IsDescendantOf(workspace) or not needCache(p) then release(p) return end
 	if c then
 		for _, d in ipairs(c:GetDescendants()) do
 			if d:IsA("BasePart") then parts[#parts + 1] = d
@@ -385,14 +397,17 @@ local function scan(p)
 		end
 	end
 	local old = cache[p]
+	local conn = old and old.conn
+	if old and old.char ~= c and conn then conn:Disconnect() conn = nil end
 	cache[p] = {
+		conn = conn,
 		parts = parts, fx = fx, snd = snd, joints = joints, char = c,
 		root = c and c:FindFirstChild("HumanoidRootPart"),
 		giant = old and old.giant or false,
 		gn = old and old.gn or 0,
 	}
-	if c and (not old or old.char ~= c) then
-		bind(c.DescendantAdded, function(x)
+	if not cache[p].conn then
+		cache[p].conn = bind(c.DescendantAdded, function(x)
 			if x:IsA("BasePart") then
 				local e = cache[p]
 				if e then e.parts[#e.parts + 1] = x end
@@ -411,7 +426,7 @@ end
 for _, p in ipairs(Players:GetPlayers()) do watch(p) end
 bind(Players.PlayerAdded, function(p) watch(p) if rebuildPlayers then rebuildPlayers() end end)
 bind(Players.PlayerRemoving, function(p)
-	cache[p] = nil
+	release(p)
 	if rebuildPlayers then task.defer(rebuildPlayers) end
 end)
 
@@ -3854,6 +3869,18 @@ task.spawn(function()
 				killScreenFx(workspace.CurrentCamera)
 			end
 
+			for _, t in ipairs({colOrig, dimmed, fxOff, sndOff}) do
+				for inst in pairs(t) do
+					if not inst:IsDescendantOf(workspace) then
+						if t == colOrig then inst.CanCollide = true
+						elseif t == dimmed then inst.LocalTransparencyModifier = 0
+						elseif t == fxOff then inst.Enabled = true
+						else inst.Volume = sndOff[inst] end
+						t[inst] = nil
+					end
+				end
+			end
+
 			for p in pairs(carOff) do
 				if not p.Parent then
 					carOff[p] = nil
@@ -3867,7 +3894,7 @@ task.spawn(function()
 			-- oyuncu listesi mesafeleri
 			for p, e in pairs(plRows) do
 				if e.lbl then
-					local pr = cache[p] and cache[p].root
+					local pr = p.Character and p.Character:IsDescendantOf(workspace) and p.Character:FindFirstChild("HumanoidRootPart")
 					local dist = (pr and myr) and math.floor((pr.Position - myr.Position).Magnitude) or -1
 					e.lbl.Text = dist >= 0 and ("%s · %dm"):format(p.Name, dist) or p.Name
 				end
@@ -3940,6 +3967,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.13.0", "2026-12-24", {
+		"Oyuncu yüklenmeme: menü artık akıştan çıkan oyuncuların parçalarını elde tutmuyor; oyuncu taraması yalnızca ilgili korumalar açıkken çalışıyor",
+	}},
 	{"3.12.3", "2026-12-24", {
 		"Test modu (AM_TEST = 1 veya 2): oyuncuların yüklenmemesini hangi kısmın yaptığını bulmak için",
 	}},
@@ -12967,7 +12997,7 @@ H.m2ok, H.m2err = pcall(function()
 		end
 		for p, lbl in pairs(M.dist) do
 			if lbl.Parent then
-				local pr = cache[p] and cache[p].root
+				local pr = p.Character and p.Character:IsDescendantOf(workspace) and p.Character:FindFirstChild("HumanoidRootPart")
 				local d = (pr and r) and (" · " .. math.floor((pr.Position - r.Position).Magnitude) .. "m") or ""
 				lbl.Text = "@" .. p.Name .. d
 			else
