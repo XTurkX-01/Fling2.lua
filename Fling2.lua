@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.16.2"
+H.VER = "3.17.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -292,6 +292,18 @@ if H.test then
 end
 H.t0 = os.clock()
 function H.partAdd() end
+-- Vurgu/kutu nesneleri ASLA başka oyuncunun karakterinin içine konmaz: akıştan çıkıp geri
+-- yüklenmesini bozuyor. Hepsi bu yerel klasörde durur, hedefe Adornee ile bağlanır.
+function H.fx()
+	local f = H.fxFolder
+	if not f or f.Parent ~= workspace then
+		f = Instance.new("Folder")
+		f.Name = "_AM_FX"
+		f.Parent = workspace
+		H.fxFolder = f
+	end
+	return f
+end
 function H.backup() end
 function H.restore() end
 H.espSel, H.bus = {}, {}
@@ -4091,6 +4103,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.17.0", "2026-12-24", {
+		"KÖK NEDEN: ESP vurgu/kutu nesneleri oyuncuların karakterinin içine konuyordu; uzaklaşıp dönünce yüklenmiyorlardı. Artık ayrı yerel klasörde",
+	}},
 	{"3.16.2", "2026-12-24", {
 		"Test modunda kayıtlı ayarlar artık uygulanmıyor; otomatik test ayarları tek tek açıyor",
 	}},
@@ -4452,7 +4467,8 @@ H.safe("esp", function()
 							hl.Name = "_AM_ESP"
 							hl.FillTransparency = 0.75
 							hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-							hl.Parent = ch
+							hl.Adornee = ch
+							hl.Parent = H.fx()
 							e.hl = hl
 						end
 						e.hl.FillColor = col
@@ -4466,7 +4482,7 @@ H.safe("esp", function()
 							sb.Name = "_AM_ESP_BOX"
 							sb.LineThickness = 0.04
 							sb.Adornee = ch
-							sb.Parent = ch
+							sb.Parent = H.fx()
 							e.box = sb
 						end
 						e.box.Color3 = col
@@ -9516,7 +9532,8 @@ H.safe("araclar", function()
 			local m = seat:FindFirstAncestorOfClass("Model") or seat
 			local hl = Instance.new("Highlight")
 			hl.FillColor, hl.OutlineColor, hl.FillTransparency = Color3.fromRGB(255, 220, 60), WHITE, 0.55
-			hl.Parent = m
+			hl.Adornee = m
+			hl.Parent = H.fx()
 			task.delay(5, function() hl:Destroy() end)
 			toast(("En yakın araç: %s · %d stud%s"):format(m.Name, math.floor(d), seat.Occupant and " (dolu)" or ""))
 		end
@@ -13088,20 +13105,22 @@ H.m2ok, H.m2err = pcall(function()
 				local want = M.espAll or M.esp[p]
 				local hl = M.hl[p]
 				local ch = p.Character
+				if ch and not ch:IsDescendantOf(workspace) then ch = nil end
 				if want and ch then
-					if not hl or hl.Parent ~= ch then
+					if not hl or hl.Adornee ~= ch or not hl.Parent then
 						if hl then hl:Destroy() end
 						hl = Instance.new("Highlight")
 						hl.Name = "_AM_ESP"
 						hl.FillTransparency = 0.75
 						hl.OutlineTransparency = 0
 						hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-						hl.Parent = ch
+						hl.Adornee = ch
+						hl.Parent = H.fx()
 						M.hl[p] = hl
 					end
 					hl.OutlineColor = COL.accent
 					hl.FillColor = COL.tabOn
-				elseif hl and not want then
+				elseif hl then
 					hl:Destroy()
 					M.hl[p] = nil
 				end
