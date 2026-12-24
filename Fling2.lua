@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "4.0.0"
+H.VER = "4.1.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -421,7 +421,7 @@ end
 function H.merge(data, skipWin)
 	local ALLOW = {op = "number", big = "boolean", x = "number", y = "number", w = "number", h = "number", ox = "number", oy = "number",
 		layout = "number", bgmode = "number", noanim = "boolean", espcol = "string", seen = "string", sseen = "string", splashmode = "number", rgb = "number", shadow = "boolean",
-		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number",
+		rgbpal = "number", rgbspd = "number", frfilt = "number", frsort = "number", scansort = "number", scanfilt = "number", bdt = "number", tabsz = "number", npos = "number",
 		routetp = "boolean", routeloop = "boolean", chatbell = "number", novp = "boolean", tpwatch = "boolean", flywatch = "boolean", nomark = "boolean", bodyanti = "boolean", reveal = "boolean", plfree = "boolean", meter = "boolean", qbshow = "boolean", nobar = "boolean", kw = "string", tkw = "string", bw = "string", store = "string", spkey = "string"}
 	local TBL = {fav = true, wl = true, ig = true, ev = true, profiles = true, widgets = true, wpos = true, macros = true, route = true, places = true, alerts = true, notes = true, qb = true, hx = true}
 	local WIN = {x = true, y = true, w = true, h = true, ox = true, oy = true}
@@ -4140,6 +4140,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"4.1.0", "2026-12-25", {
+		"Arkadaşın girdiği oyunun adı boş kalmıyor",
+		"Yeni bildirim kartları: avatar, süre çubuğu, konum seçimi",
+	}},
 	{"4.0.0", "2026-12-24", {
 		"Yeni sekmeler: Hareketler, Oyuncular+, Büyük Arşiv (1 milyona kadar mesaj), Menü",
 		"Görünmeyen, Tehlike, Teşhis, Arşiv sekmeleri kaldırıldı/birleştirildi",
@@ -4860,18 +4864,55 @@ H.safe("bildirim", function()
 		return "info"
 	end
 	H.classify = classify
+	local TITLE = {info = "Bilgi", ok = "Tamam", warn = "Uyarı", bad = "Hata"}
+	local MARK = {info = "i", ok = "+", warn = "!", bad = "x"}
+	function H.toastPlace()
+		local m = UI.npos or 1
+		local ax, x, ay, y = 0.5, UDim.new(0.5, 0), 0, UDim.new(0, 36)
+		if m == 2 then ax, x = 1, UDim.new(1, -8)
+		elseif m == 3 then ax, x, ay, y = 1, UDim.new(1, -8), 1, UDim.new(1, -90) end
+		st.AnchorPoint = Vector2.new(ax, ay)
+		st.Position = UDim2.new(x, y)
+		ll.VerticalAlignment = m == 3 and Enum.VerticalAlignment.Bottom or Enum.VerticalAlignment.Top
+	end
+	st.Size = UDim2.fromOffset(290, 300)
+	H.toastPlace()
+	local function tween(obj, time, goal, style)
+		H.TW:Create(obj, TweenInfo.new(UI.noanim and 0 or time, style or Enum.EasingStyle.Quad), goal):Play()
+	end
 	local function dropToast(e)
 		if e.dead then return end
 		e.dead = true
 		if live[e.msg] == e then live[e.msg] = nil end
 		for i, o in ipairs(order) do if o == e then table.remove(order, i) break end end
-		local t = e.t
-		if t.Parent then
-			H.TW:Create(t, TweenInfo.new(UI.noanim and 0 or 0.25), {BackgroundTransparency = 1, TextTransparency = 1}):Play()
-			task.delay(UI.noanim and 0 or 0.27, function() if t.Parent then t:Destroy() end end)
+		if e.wrap.Parent then
+			tween(e.card, 0.22, {Position = UDim2.new(1.4, 0, 0, 0)})
+			task.delay(UI.noanim and 0 or 0.24, function() if e.wrap.Parent then e.wrap:Destroy() end end)
 		end
 	end
+	local function arm(e, dur)
+		e.tok += 1
+		local my = e.tok
+		e.bar.Size = UDim2.new(1, 0, 0, 3)
+		H.TW:Create(e.bar, TweenInfo.new(dur, Enum.EasingStyle.Linear), {Size = UDim2.new(0, 0, 0, 3)}):Play()
+		task.delay(dur, function() if e.tok == my then dropToast(e) end end)
+	end
+	local function lab(parent, order_, size, bold, color)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.LayoutOrder = order_
+		l.Size = UDim2.new(1, 0, 0, size + 3)
+		l.Font = bold and Enum.Font.GothamBold or Enum.Font.GothamMedium
+		l.TextSize = size
+		l.TextColor3 = color
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.ZIndex = 21
+		l.Parent = parent
+		return l
+	end
 	toastHook = function(msg, src)
+		local icon = H.nextIcon
+		H.nextIcon = nil
 		if not S.toast then return end
 		msg = tostring(msg)
 		local now = os.clock()
@@ -4880,53 +4921,91 @@ H.safe("bildirim", function()
 			lastFlagT = now
 		end
 		local dur = math.clamp(1.8 + #msg * 0.035, 2.4, 6)
+		if icon then dur = math.max(dur, 5) end
 		do local od = H.alertDur and H.alertDur(classify(msg)) if od then dur = od end end
 		local ex = live[msg]
 		if ex and not ex.dead then -- aynı bildirim: sayaç artır, süreyi yenile
 			ex.cnt += 1
-			ex.t.Text = msg .. "  ×" .. ex.cnt
-			ex.tok += 1
-			local my = ex.tok
-			task.delay(dur, function() if ex.tok == my then dropToast(ex) end end)
+			ex.text.Text = msg .. "  x" .. ex.cnt
+			arm(ex, dur)
 			return
 		end
 		n += 1
-		while #order >= 5 do dropToast(order[1]) end
+		while #order >= 4 do dropToast(order[1]) end
 		local kind = classify(msg)
-		local t = Instance.new("TextButton")
-		t.LayoutOrder = n
-		t.Size = UDim2.new(1, 0, 0, 0)
-		t.AutomaticSize = Enum.AutomaticSize.Y
-		t.AutoButtonColor = false
-		t.BackgroundColor3 = COL.bg
-		t.BackgroundTransparency = 1
-		t.TextColor3 = Color3.new(1, 1, 1)
-		t.TextTransparency = 1
-		t.Font = Enum.Font.GothamMedium
-		t.TextSize = 13
-		t.TextWrapped = true
-		t.Text = msg
-		t.ZIndex = 20
-		t.Parent = st
-		corner(t, 8)
+		local col = (H.alertColor and H.alertColor(kind)) or KC[kind]
+		local wrap = Instance.new("Frame")
+		wrap.BackgroundTransparency = 1
+		wrap.LayoutOrder = n
+		wrap.Size = UDim2.new(1, 0, 0, 0)
+		wrap.AutomaticSize = Enum.AutomaticSize.Y
+		wrap.Parent = st
+		local card = Instance.new("TextButton")
+		card.Text = ""
+		card.AutoButtonColor = false
+		card.BackgroundColor3 = COL.bg
+		card.BackgroundTransparency = 0.06
+		card.Size = UDim2.new(1, 0, 0, 0)
+		card.AutomaticSize = Enum.AutomaticSize.Y
+		card.Position = UDim2.new(1.4, 0, 0, 0)
+		card.ZIndex = 20
+		card.Parent = wrap
+		corner(card, 12)
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = col
+		stroke.Thickness = 1.4
+		stroke.Transparency = 0.25
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = card
+		local pic = Instance.new("ImageLabel")
+		pic.Position = UDim2.fromOffset(8, 9)
+		pic.Size = UDim2.fromOffset(34, 34)
+		pic.BackgroundColor3 = col
+		pic.BorderSizePixel = 0
+		pic.ZIndex = 21
+		pic.Parent = card
+		corner(pic, 17)
+		if icon then
+			pic.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(icon) .. "&w=48&h=48"
+		else
+			local m = lab(pic, 0, 17, true, Color3.new(1, 1, 1))
+			m.Size = UDim2.fromScale(1, 1)
+			m.TextXAlignment = Enum.TextXAlignment.Center
+			m.Text = MARK[kind]
+		end
+		local body = Instance.new("Frame")
+		body.BackgroundTransparency = 1
+		body.Position = UDim2.fromOffset(50, 0)
+		body.Size = UDim2.new(1, -60, 0, 0)
+		body.AutomaticSize = Enum.AutomaticSize.Y
+		body.ZIndex = 21
+		body.Parent = card
+		local bl = Instance.new("UIListLayout")
+		bl.SortOrder = Enum.SortOrder.LayoutOrder
+		bl.Padding = UDim.new(0, 2)
+		bl.Parent = body
 		local pd = Instance.new("UIPadding")
-		pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
-		pd.PaddingLeft, pd.PaddingRight = UDim.new(0, 14), UDim.new(0, 8)
-		pd.Parent = t
+		pd.PaddingTop, pd.PaddingBottom = UDim.new(0, 7), UDim.new(0, 8)
+		pd.Parent = body
+		lab(body, 1, 11, true, col).Text = (icon and "Arkadaş" or TITLE[kind]) .. "  ·  " .. os.date("%H:%M")
+		local text = lab(body, 2, 13, false, Color3.new(1, 1, 1))
+		text.Size = UDim2.new(1, 0, 0, 0)
+		text.AutomaticSize = Enum.AutomaticSize.Y
+		text.TextWrapped = true
+		text.Text = msg
 		local bar = Instance.new("Frame")
-		bar.BackgroundColor3 = (H.alertColor and H.alertColor(kind)) or KC[kind]
+		bar.LayoutOrder = 3
 		bar.BorderSizePixel = 0
-		bar.Position = UDim2.new(0, -8, 0, -2)
-		bar.Size = UDim2.new(0, 3, 1, 4)
+		bar.BackgroundColor3 = col
 		bar.ZIndex = 21
-		bar.Parent = t
+		bar.Parent = body
 		corner(bar, 2)
-		local e = {t = t, msg = msg, cnt = 1, tok = 0}
+		local e = {wrap = wrap, card = card, text = text, bar = bar, msg = msg, cnt = 1, tok = 0}
 		live[msg] = e
 		order[#order + 1] = e
-		bind(t.Activated, function() dropToast(e) end)
-		H.TW:Create(t, TweenInfo.new(UI.noanim and 0 or 0.18), {BackgroundTransparency = 0.12, TextTransparency = 0}):Play()
-		task.delay(dur, function() if e.tok == 0 then dropToast(e) end end)
+		bind(card.Activated, function() dropToast(e) end)
+		tween(card, 0.3, {Position = UDim2.new(0, 0, 0, 0)}, Enum.EasingStyle.Back)
+		arm(e, dur)
 	end
 end)
 
@@ -7229,12 +7308,34 @@ H.safe("araclar", function()
 				F.names[pid] = false
 				task.spawn(function()
 					local ok, info = pcall(function() return MPS:GetProductInfo(pid) end)
-					F.names[pid] = (ok and info and info.Name) or ("Place " .. pid)
+					if ok and info and type(info.Name) == "string" and info.Name ~= "" then
+						F.names[pid] = info.Name
+					else
+						F.names[pid] = "Place " .. pid
+						task.delay(60, function() F.names[pid] = nil end) -- sonra yeniden dene
+					end
 				end)
 			end
 			return n or nil
 		end
-		function H.friendGame(f) return gameName(f.PlaceId) end
+		-- Boş metin Lua'da "doğru" sayılır: LastLocation "" ise ad boş kalıyordu.
+		local function filled(v) if type(v) == "string" and v ~= "" then return v end end
+		function H.gameLabel(f)
+			local pid = f.PlaceId
+			return gameName(pid) or filled(f.LastLocation)
+				or ((pid and pid ~= 0) and ("Place " .. pid)) or "oyun gizli (gizlilik ayarı)"
+		end
+		-- Oyun adı gelene kadar (en çok 6 sn) bekleyip bildirir.
+		function H.friendAnnounce(f, make)
+			task.spawn(function()
+				gameName(f.PlaceId)
+				local t0 = os.clock()
+				while f.PlaceId and F.names[f.PlaceId] == false and os.clock() - t0 < 6 do task.wait(0.2) end
+				if not alive then return end
+				H.nextIcon = f.VisitorId
+				toastHook(make(H.gameLabel(f)))
+			end)
+		end
 		local function ingame(f) return f.LocationType == 4 or f.LocationType == 1 or (f.PlaceId and f.PlaceId ~= 0) end
 		function H.friendsRefresh(force)
 			if F.busy then return end
@@ -7263,9 +7364,11 @@ H.safe("araclar", function()
 					end
 					if F.prev and S.friendon then
 						if F.prev[id] == nil then
+							H.nextIcon = id
 							toast("Arkadaş çevrimiçi: " .. tostring(f.DisplayName or f.UserName))
 						elseif F.prev[id] ~= key and ingame(f) then
-							toast(("%s oyuna girdi: %s"):format(tostring(f.DisplayName or f.UserName), tostring(gameName(f.PlaceId) or f.LastLocation or "?")))
+							local who = tostring(f.DisplayName or f.UserName)
+							H.friendAnnounce(f, function(g) return who .. " oyuna girdi: " .. g end)
 						end
 					end
 				end
@@ -7285,7 +7388,7 @@ H.safe("araclar", function()
 				local s = F.since[f.VisitorId]
 				local ig = (ingame(f) or Players:GetPlayerByUserId(f.VisitorId) ~= nil) and true or false
 				local where
-				if ig then where = tostring(gameName(f.PlaceId) or f.LastLocation or "oyunda") else where = tostring(f.LastLocation or "çevrimiçi") end
+				if ig then where = H.gameLabel(f) else where = filled(f.LastLocation) or "çevrimiçi" end
 				out[#out + 1] = {
 					name = tostring(f.DisplayName or f.UserName), user = tostring(f.UserName), where = where,
 					dur = s and (now - s.t) or 0, here = ((f.GameId ~= nil and f.GameId == game.JobId) or Players:GetPlayerByUserId(f.VisitorId) ~= nil), ig = ig, id = f.VisitorId,
@@ -7312,10 +7415,10 @@ H.safe("araclar", function()
 				local dur = s and ago(now - s.t) or "?"
 				local where
 				if ingame(f) then
-					where = tostring(gameName(f.PlaceId) or f.LastLocation or "oyunda")
+					where = H.gameLabel(f)
 					if f.GameId and f.GameId == game.JobId then where = where .. "  (SENİN SUNUCUNDA)" end
 				else
-					where = tostring(f.LastLocation or "çevrimiçi")
+					where = filled(f.LastLocation) or "çevrimiçi"
 				end
 				L[#L + 1] = ("%s (@%s)\n   %s · %s"):format(tostring(f.DisplayName or f.UserName), tostring(f.UserName), where, dur)
 			end
@@ -8083,14 +8186,16 @@ H.safe("araclar", function()
 			if not nm or not S.friendbell then return end
 			H.bell()
 			if kind == "online" then
+				H.nextIcon = f.VisitorId
 				toast("SEVDİĞİN AKTİF: " .. nm .. " çevrimiçi oldu")
-			else
-				toast(("SEVDİĞİN AKTİF: %s oyuna girdi (%s)"):format(nm, tostring(H.friendGame and H.friendGame(f) or f.LastLocation or "?")))
+			elseif H.friendAnnounce then
+				H.friendAnnounce(f, function(g) return "SEVDİĞİN AKTİF: " .. nm .. " oyuna girdi (" .. g .. ")" end)
 			end
 		end
 		bind(Players.PlayerAdded, function(p)
 			if H.followed[p.UserId] and S.friendbell then
 				H.bell()
+				H.nextIcon = p.UserId
 				toast("SEVDİĞİN SUNUCUNA GİRDİ: " .. H.followed[p.UserId])
 			end
 		end)
@@ -12428,6 +12533,14 @@ end)]==]},
 				{"report", "Son bildirimler", notesText, H.ncBoxes},
 				{"btn", "Yenile", function() kick(H.ncBoxes) end},
 				{"btn", "Temizle", function() table.clear(notes) kick(H.ncBoxes) end},
+				{"btn", function() return "Konum: " .. ({"üst orta", "sağ üst", "sağ alt"})[UI.npos or 1] end, function()
+					UI.npos = ((UI.npos or 1) % 3) + 1
+					if H.toastPlace then H.toastPlace() end
+					save()
+					toast("Bildirim konumu değişti")
+					return "Konum: " .. ({"üst orta", "sağ üst", "sağ alt"})[UI.npos]
+				end},
+				{"btn", "Deneme bildirimi", function() H.nextIcon = lp.UserId toast("Örnek oyuncu oyuna girdi: Örnek Oyun") end},
 			}},
 			{title = "Oturum", rows = {
 				{"report", "Oturum bilgisi", sessionText, H.ssBoxes},

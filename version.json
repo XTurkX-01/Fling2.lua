@@ -1,9 +1,8 @@
 {
-  "ver": "4.0.0",
-  "date": "2026-12-24",
+  "ver": "4.1.0",
+  "date": "2026-12-25",
   "notes": [
-    "Hareketler, Oyuncular+, Büyük Arşiv, Menü sekmeleri",
-    "Sekmeler sadeleşti",
-    "Yeni açılış ve görünüm"
+    "Arkadaşın oyun adı boş kalmıyor",
+    "Yeni bildirim kartları"
   ]
 }
