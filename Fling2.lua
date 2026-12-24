@@ -163,11 +163,98 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.13.1"
+H.VER = "3.14.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
-if H.test ~= 1 and H.test ~= 2 then H.test = nil end
+if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 then H.test = nil end
 if H.test then H.VER = H.VER .. " TEST" .. H.test end
+-- AM_TEST = 3: OTOMATİK ARAMA. Her aşamada seni uzağa ışınlayıp geri getirir ve
+-- çevrendeki oyuncuların geri yüklenip yüklenmediğini sayar.
+function H.step(label)
+	if H.test ~= 3 then return end
+	local RunGui
+	if not H.stepLbl then
+		pcall(function()
+			RunGui = Instance.new("ScreenGui")
+			RunGui.Name = "_AM_Test"
+			RunGui.ResetOnSpawn = false
+			RunGui.DisplayOrder = 999
+			local t = Instance.new("TextLabel")
+			t.Size = UDim2.new(0.9, 0, 0, 150)
+			t.Position = UDim2.new(0.05, 0, 0.08, 0)
+			t.BackgroundColor3 = Color3.new(0, 0, 0)
+			t.BackgroundTransparency = 0.25
+			t.TextColor3 = Color3.new(1, 1, 1)
+			t.Font = Enum.Font.GothamBold
+			t.TextSize = 14
+			t.TextWrapped = true
+			t.Parent = RunGui
+			if not pcall(function() RunGui.Parent = (typeof(gethui) == "function" and gethui()) or game:GetService("CoreGui") end) then
+				RunGui.Parent = lp:WaitForChild("PlayerGui")
+			end
+			H.stepLbl = t
+		end)
+		H.stepLog = {}
+	end
+	local function show(s)
+		if H.stepLbl then H.stepLbl.Text = "OTOMATİK TEST · " .. label .. "\n" .. s .. "\n" .. table.concat(H.stepLog, "  ") end
+	end
+	local function myRoot() local c = lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
+	local function loaded(p)
+		local c = p.Character
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		if r and r:IsDescendantOf(workspace) then return r end
+	end
+	local function halt(msg)
+		show(msg)
+		pcall(function() if typeof(setclipboard) == "function" then setclipboard("AM TEST 3: " .. msg .. " | " .. table.concat(H.stepLog, "  ")) end end)
+		while true do task.wait(60) end
+	end
+	if not workspace.StreamingEnabled then halt("Bu oyunda akış kapalı, test yapılamaz.") end
+	-- yakında en az 3 oyuncu olana kadar bekle
+	local set, home
+	repeat
+		set, home = {}, myRoot()
+		if home then
+			for _, p in ipairs(Players:GetPlayers()) do
+				local r = p ~= lp and loaded(p)
+				if r and (r.Position - home.Position).Magnitude < 100 then set[#set + 1] = p end
+			end
+		end
+		if #set < 3 then show(("Kalabalık bir yere git ve bekle (yakında %d/3 oyuncu)"):format(#set)) task.wait(1) end
+	until #set >= 3
+	show("3 saniye sonra ışınlanacaksın, dokunma") task.wait(3)
+	local r = myRoot()
+	local back = r.CFrame
+	local plat = Instance.new("Part")
+	plat.Name = "_AM_TestPlat"
+	plat.Anchored = true
+	plat.Size = Vector3.new(60, 2, 60)
+	plat.CFrame = CFrame.new(back.Position + Vector3.new(1500, 60, 0))
+	plat.Parent = workspace
+	r.AssemblyLinearVelocity = Vector3.zero
+	r.CFrame = plat.CFrame + Vector3.new(0, 5, 0)
+	show("Uzakta bekleniyor (12 sn)") task.wait(12)
+	local gone = 0
+	for _, p in ipairs(set) do if not loaded(p) then gone += 1 end end
+	r = myRoot()
+	if r then r.AssemblyLinearVelocity = Vector3.zero r.CFrame = back end
+	plat:Destroy()
+	show("Geri dönüldü, yüklenme bekleniyor (15 sn)") task.wait(15)
+	local total, ok = 0, 0
+	for _, p in ipairs(set) do
+		if p.Parent then
+			total += 1
+			if loaded(p) then ok += 1 end
+		end
+	end
+	H.stepLog[#H.stepLog + 1] = ("[%s: %d/%d]"):format(label, ok, total)
+	if gone == 0 then halt("Uzaklaşınca kimse kaybolmadı; test bu yerde sonuç vermiyor.") end
+	if total > 0 and ok / total < 0.34 then halt("BOZAN AŞAMA: " .. label .. " (" .. ok .. "/" .. total .. " geri geldi)") end
+	if label == "12-son" then halt("Hiçbir aşamada bozulmadı.") end
+	show("Bu aşama temiz, devam ediliyor") task.wait(2)
+end
+H.step("0-bos")
 -- AM_SKIP = "bolum1,bolum2": yalnızca test modunda, adı yazılan bölümler çalışmaz
 H.skip, H.skipped = {}, 0
 if H.test then
@@ -376,6 +463,7 @@ local function applyStates(h)
 	end)
 end
 
+H.step("1-ayar")
 ------------------------------------------------------------
 -- DİĞER OYUNCULAR: parça önbelleği
 ------------------------------------------------------------
@@ -470,6 +558,7 @@ local function killScreenFx(holder)
 	end
 end
 
+H.step("2-oyuncu")
 ------------------------------------------------------------
 -- TEMA
 ------------------------------------------------------------
@@ -761,6 +850,7 @@ local function gripIcon(parent, gap, thick)
 	end
 end
 
+H.step("3-yardimci")
 ------------------------------------------------------------
 -- ANA PENCERE
 ------------------------------------------------------------
@@ -1279,6 +1369,7 @@ function H.showNotes()
 	if H.viewer then H.viewer("Güncelleme geçmişi", H.NOTES) else showInfo(H.NOTES) end
 end
 
+H.step("4-pencere")
 ------------------------------------------------------------
 -- VOID SİSTEMİ (Anti-Bang)
 -- Kendi karakterini, SADECE SENİN ekranında var olan bir platforma ışınlar.
@@ -1943,6 +2034,7 @@ do
 	section(P5, "Menü")
 end
 
+H.step("5-sayfalar")
 ------------------------------------------------------------
 -- EKLENTİLER ("+" sekmesi): yapıştırılan kod menüye otomatik özellik ekler.
 -- Kayıt tüm oyunlarda ortaktır (AdminMenu_rip_plugins.json): bir kere ekle, hep gelsin.
@@ -3032,6 +3124,7 @@ end)
 	end
 end
 
+H.step("6-eklenti")
 ------------------------------------------------------------
 -- HIZLI BAR (menü kapalıyken de ekranda; sürüklenebilir)
 ------------------------------------------------------------
@@ -3282,6 +3375,7 @@ bind(UIS.TouchTap, function(positions2, processed)
 	end
 end)
 
+H.step("7-karakter")
 ------------------------------------------------------------
 -- STEPPED: çarpışma işleri (sadece yakındaki oyuncular)
 ------------------------------------------------------------
@@ -3813,6 +3907,7 @@ bind(RS.Heartbeat, function(dt)
 end)
 end -- modül bölgesi sonu
 
+H.step("8-heartbeat")
 ------------------------------------------------------------
 -- YAVAŞ DÖNGÜ (0.5 sn): diğer oyuncular + efektler + arayüz sayaçları
 ------------------------------------------------------------
@@ -3953,6 +4048,7 @@ _G.__AM_CLEAN = cleanup
 
 btn(P5, "Menüyü Tamamen Kapat", function() save() cleanup() end, "Kapat cikis temizle")
 
+H.step("9-dongu")
 ------------------------------------------------------------
 -- v3.2 ÖZELLİKLERİ (her blok ayrı pcall: biri çökerse menü çalışmaya devam eder)
 ------------------------------------------------------------
@@ -3978,6 +4074,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.14.0", "2026-12-24", {
+		"AM_TEST = 3: yüklenmeyi bozan aşamayı otomatik arayan test",
+	}},
 	{"3.13.1", "2026-12-24", {
 		"Test modunda AM_SKIP ile tek tek bölüm kapatma ve test bildirimi",
 	}},
@@ -4862,6 +4961,7 @@ btn(P5, "Yoksayılanları Temizle", function() H.clearIG() toastHook("Yoksay lis
 
 -- Oyuncu sayfası (Menü 1): kısa bilgi
 
+H.step("10-moduller")
 ------------------------------------------------------------
 -- v3.4 ARAÇLAR: widget, makro, rota, emote, sunucu, denetleyici, sohbet, mağaza, ses
 ------------------------------------------------------------
@@ -13187,6 +13287,7 @@ end)
 if not H.m2ok then UI.layout = 1 warn("[AdminMenu] Menü 2 yüklenemedi: " .. tostring(H.m2err)) end
 
 
+H.step("11-araclar")
 ------------------------------------------------------------
 -- BAŞLANGIÇ: kayıtlı ayarları uygula, arayüzü eşitle
 ------------------------------------------------------------
@@ -13217,3 +13318,4 @@ if UI.seen ~= H.VER then
 	task.delay(4, function() pcall(save) end)
 end
 dirty = false
+H.step("12-son")
