@@ -163,7 +163,11 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.12.2"
+H.VER = "3.12.3"
+-- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
+H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
+if H.test ~= 1 and H.test ~= 2 then H.test = nil end
+if H.test then H.VER = H.VER .. " TEST" .. H.test end
 H.t0 = os.clock()
 function H.partAdd() end
 function H.backup() end
@@ -200,6 +204,7 @@ pcall(function()
 end)
 H.safeFns = {}
 function H.safe(name, fn)
+	if H.test == 2 and ({esp = 1, avatar = 1, hareketizi = 1, esp2 = 1, esyaanti = 1, devlag = 1, atesanti = 1, supheli = 1, kurtar = 1, anim = 1, parcacik = 1})[name] then return true end
 	H.safeFns[name] = fn
 	local ok, e = pcall(fn)
 	if ok then H.mods += 1 end
@@ -259,6 +264,7 @@ function H.read(file, attr)
 end
 
 function H.write(file, attr, tbl)
+	if H.test then return true end
 	local ok, json = pcall(HttpService.JSONEncode, HttpService, tbl)
 	if not ok then return false end
 	if typeof(writefile) == "function" then return (pcall(writefile, file, json)) end
@@ -308,7 +314,12 @@ function H.merge(data, skipWin)
 end
 
 local saved = H.read(SAVE_FILE, H.PLACE_ATTR) or H.read(H.OLD_FILE, "AM_Settings")
-if saved then H.merge(saved) end
+if H.test then
+	-- kayıtlı ayarlar okunmaz ve üzerine yazılmaz
+	for k in pairs(S) do S[k] = false end
+	S.hud, S.toast = true, true
+	H.resetting = true
+elseif saved then H.merge(saved) end
 for kn, f in pairs(KEYS) do H.keyOf[f] = kn end
 
 ------------------------------------------------------------
@@ -393,7 +404,7 @@ end
 
 local rebuildPlayers -- UI bölümünde tanımlanır
 local function watch(p)
-	if p == lp then return end
+	if p == lp or H.test == 2 then return end
 	bind(p.CharacterAdded, function() task.wait(0.4) scan(p) end)
 	scan(p)
 end
@@ -2967,7 +2978,7 @@ end)
 	end
 
 	-- kayıtlı eklentileri ve kütüphaneyi oku
-	local store = H.read(H.PLUG_FILE, "AM_Plugins")
+	local store = not H.test and H.read(H.PLUG_FILE, "AM_Plugins") or nil
 	if store and type(store.plugins) == "table" then
 		for _, e in ipairs(store.plugins) do
 			if type(e) == "table" and type(e.name) == "string" and type(e.code) == "string" then
@@ -3929,6 +3940,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.12.3", "2026-12-24", {
+		"Test modu (AM_TEST = 1 veya 2): oyuncuların yüklenmemesini hangi kısmın yaptığını bulmak için",
+	}},
 	{"3.12.2", "2026-12-24", {
 		"ESP'deki 'akış dışı / son konum' yazıları ve işaretleri kaldırıldı",
 		"Akış Yardımcısı artık yalnızca yakınındaki son konumlar için yükleme ister (rastgele uzak noktalar yok)",
