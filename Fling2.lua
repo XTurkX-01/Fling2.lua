@@ -163,7 +163,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "3.12.1"
+H.VER = "3.12.2"
 H.t0 = os.clock()
 function H.partAdd() end
 function H.backup() end
@@ -3929,6 +3929,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"3.12.2", "2026-12-24", {
+		"ESP'deki 'akış dışı / son konum' yazıları ve işaretleri kaldırıldı",
+		"Akış Yardımcısı artık yalnızca yakınındaki son konumlar için yükleme ister (rastgele uzak noktalar yok)",
+	}},
 	{"3.12.1", "2026-12-23", {
 		"Tam tarama: Hatalar durumundaki çalışma süresi hep 0 görünüyordu, düzeldi",
 	}},
@@ -6496,42 +6500,20 @@ H.safe("araclar", function()
 								if pr0 and not sn.pos then sn.pos = pr0.Position end
 							end
 						end
-						local mark = not H.isIG(p) and (S.esp or S.esp2 or H.espSel[p])
 						local name = p.DisplayName
 						local shown = false
 						if sn and not sn.ok and sn.pos then
-							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 1 and ((sn.reqN or 0) < 6 or now - (sn.reqT or 0) > 30) then
+							if S.streamassist and streaming and now - (sn.reqT or 0) > 4 and reqCount < 1 and ((sn.reqN or 0) < 6 or now - (sn.reqT or 0) > 30) and mr and (mr.Position - sn.pos).Magnitude < 400 then
 								sn.reqT, sn.reqN = now, (sn.reqN or 0) + 1
 								reqCount += 1
 								H.lastStream = now
-								-- oyuncu son konumdan ayrılmış olabilir: sırayla son konum / etrafım / 200 stud halka dene
-								local pos, k = sn.pos, sn.reqN or 1
-								if mr then
-									if k % 3 == 0 then pos = mr.Position
-									elseif k % 3 == 2 then
-										local a = k * 2.1
-										pos = mr.Position + Vector3.new(math.cos(a), 0, math.sin(a)) * 200
-									end
-								end
+								local pos = sn.pos
 								task.spawn(function() H.streamReq(pos, 2) end)
 							end
 							local age = now - (sn.miss or now)
-							if mark and not UI.nomark and age >= 0.4 then
-								local near = mr and (mr.Position - sn.pos).Magnitude < 120
-								local cls, col
-								if streaming then
-									-- akış açıkken karakter yok = büyük ihtimalle sadece yüklü değil (hayalet denemez)
-									cls, col = near and "akış dışı (yükleniyor)" or "akış dışı (uzak)", ORG
-								elseif age > 10 then
-									cls, col = "HAYALET? karakter yok", RED
-									local e = H.sus and H.sus[p]
-									if e then e.score = math.min(20, e.score + 0.05) e.why["hayalet"] = now end
-								else
-									cls, col = "karakter yok", ORG
-								end
-								local d = mr and math.floor((sn.pos - mr.Position).Magnitude) or 0
-								show(p, "ghost", nil, sn.pos, ("%s · %s · son konum %dm"):format(name, cls, d), col)
-								shown = true
+							if not streaming and age > 10 and S.esp2 then
+								local e = H.sus and H.sus[p]
+								if e then e.score = math.min(20, e.score + 0.05) e.why["hayalet"] = now end
 							end
 						elseif pr and S.esp2 and not H.isIG(p) then
 							if now - (sn.invT or 0) > 0.6 then
@@ -11011,11 +10993,9 @@ H.safe("araclar", function()
 		-- sayfalar
 		local function espT() return "ESP: " .. (S.esp and "AÇIK" or "kapalı") end
 		local function esp2T() return "ESP v2 (Avcı): " .. (S.esp2 and "açık" or "kapalı") end
-		local function markT() return "Kayıp/akış işareti: " .. (UI.nomark and "kapalı" or "açık") end
-		table.insert(H.TOOLS2, {page = "ESP", cards = {
+				table.insert(H.TOOLS2, {page = "ESP", cards = {
 			{title = "ESP", rows = {
 				{"btn", espT, function() if T.esp then T.esp(not S.esp) end return espT() end},
-				{"btn", markT, function() UI.nomark = (not UI.nomark) or nil dirty = true return markT() end},
 				{"btn", esp2T, function() if T.esp2 then T.esp2(not S.esp2) end return esp2T() end},
 			}},
 			{title = "Görünürlük ve Vücut", rows = {
@@ -11577,7 +11557,7 @@ end)]==]},
 		local kick = H.kick
 		H.lostBoxes = {}
 		local KEYS = {"streamassist", "esp2", "antidev", "devlaganti", "antifling2", "anticlickfling", "esyaanti"}
-		local saved, savedMark, backCF, lastMsg = nil, nil, nil, "-"
+		local saved, backCF, lastMsg = nil, nil, "-"
 		local function setS(k, v) if T[k] then T[k](v) else S[k] = v end dirty = true end
 		local function missing()
 			local out, loaded, me = {}, 0, root()
@@ -11679,19 +11659,16 @@ end)]==]},
 			if not saved then
 				saved = {}
 				for _, k in ipairs(KEYS) do saved[k] = S[k] == true end
-				savedMark = UI.nomark
-			end
+							end
 			for _, k in ipairs(KEYS) do setS(k, false) end
-			UI.nomark = true
-			if H.e2kill then H.e2kill() end
+						if H.e2kill then H.e2kill() end
 			if H.devRestoreAll then H.devRestoreAll() end
 			say("Temiz test açık: şüpheli özellikler kapatıldı")
 		end
 		local function cleanOff()
 			if not saved then say("Geri alınacak ayar yok") return end
 			for k, v in pairs(saved) do setS(k, v) end
-			UI.nomark = savedMark
-			saved = nil
+						saved = nil
 			say("Eski ayarlar geri geldi")
 		end
 		table.insert(H.TOOLS2, {page = "Görünmeyen", cards = {
