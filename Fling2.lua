@@ -164,7 +164,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "5.1.0"
+H.VER = "5.2.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4141,6 +4141,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"5.2.0", "2026-12-25", {
+		"Vehicle Fly ile normal Fly artık çakışmaz; uzaktan kumanda, yavaşça indirme, bana getir",
+		"Yeni araç paneli, yerinde dönen spin, daha detaylı görünüm",
+	}},
 	{"5.1.0", "2026-12-25", {
 		"6 kategori (eski sekmelere Ayar'dan dönülebilir), Favoriler, son kullanılanlar",
 		"Kaydırarak sekme, yarım/tam ekran, boyutlandırma, açık özellik sayacı",
@@ -8416,13 +8420,19 @@ H.safe("araclar", function()
 			if #V.list > 6 then table.remove(V.list, 1) end
 		end
 		local function active()
+			local here = {}
 			for i = #V.list, 1, -1 do
 				local e = V.list[i]
-				if not e.seat.Parent or not e.seat:IsDescendantOf(workspace) then table.remove(V.list, i) end
+				if e.seat:IsDescendantOf(workspace) then
+					e.lost, e.pos = nil, e.seat.Position
+					table.insert(here, 1, e)
+				else
+					e.lost = e.lost or os.clock()
+					if os.clock() - e.lost > 90 then table.remove(V.list, i) end
+				end
 			end
-			if #V.list == 0 then return V.list end
-			if S.vmulti then return V.list end
-			return {V.list[#V.list]}
+			if S.vmulti or #here == 0 then return here end
+			return {here[#here]}
 		end
 		local function isMine(model)
 			for _, e in ipairs(V.list) do if e.model == model then return true end end
@@ -8502,7 +8512,7 @@ H.safe("araclar", function()
 					local foreign = occ ~= nil and occ.Parent ~= lp.Character
 					if not foreign then
 						local d = (seat.Position - r.Position).Magnitude
-						if d < 250 and (not bd or d < bd) then best, bd = seat, d end
+						if not bd or d < bd then best, bd = seat, d end
 					end
 				end
 			end
@@ -8562,10 +8572,28 @@ H.safe("araclar", function()
 			if not UIS:GetFocusedTextBox() then
 				if UIS:IsKeyDown(Enum.KeyCode.E) then up = 1 elseif UIS:IsKeyDown(Enum.KeyCode.Q) then up = -1 end
 			end
-			local spd = CFG.vflySpeed
+			local spd = CFG.vflySpeed * (V.boost or 1)
 			local tv = md * spd + Vector3.new(0, up * spd, 0)
 			local flat = Vector3.new(look.X, 0, look.Z)
 			if md.Magnitude > 0 and flat.Magnitude > 0.01 then tv += Vector3.new(0, look.Y * md:Dot(flat.Unit) * spd, 0) end
+			local lead = act[#act] and act[#act].seat.AssemblyRootPart
+			if md.Magnitude > 0.1 or up ~= 0 then V.goal, V.land = nil, false end
+			if V.goal and lead then
+				local d = V.goal - lead.Position
+				if d.Magnitude < 4 then V.goal = nil toast("Araç hedefe vardı") else tv = d.Unit * math.min(spd, d.Magnitude * 2) end
+			elseif V.land and lead then
+				rpv.FilterDescendantsInstances = {act[#act].model, lp.Character}
+				local hit = workspace:Raycast(lead.Position, Vector3.new(0, -2000, 0), rpv)
+				local gap = hit and (lead.Position.Y - hit.Position.Y) or 1000
+				if gap < 5 then
+					V.land = false
+					toast("Araç indirildi")
+					task.defer(T.vfly, false)
+				else
+					tv = Vector3.new(0, -math.clamp(gap, 6, 40), 0)
+				end
+			end
+			if V.stopNow then V.stopNow = false cur = Vector3.zero end
 			cur = cur:Lerp(tv, 1 - math.exp(-dt * 8))
 			local used = {}
 			for _, e in ipairs(act) do
@@ -8595,6 +8623,13 @@ H.safe("araclar", function()
 							local rel = sc:ToObjectSpace(root0.CFrame)
 							c.ao.CFrame = (CFrame.lookAt(sc.Position, sc.Position + dir) * rel).Rotation
 						end
+					elseif S.vspin then
+						-- spin: araç olduğu yerde asılı kalır, sürtünmeye takılmadan döner
+						used[root0] = true
+						local c = conOf(root0, e.seat)
+						c.lv.Enabled = true
+						c.lv.VectorVelocity = Vector3.zero
+						c.ao.Enabled = false
 					elseif S.vaim then
 						-- sadece bakış yönü: sürüşe karışma, yalnızca yön hizala (eğim yok)
 						used[root0] = true
@@ -8653,7 +8688,7 @@ H.safe("araclar", function()
 
 		-- araç noclip: aracın bağlı olduğu bütün parçalar (yalnızca sürdüğün araçlar)
 		bind(RS.Stepped, function()
-			if S.vnoclip then
+			if S.vnoclip or S.vspin then
 				for _, e in ipairs(active()) do
 					for _, p in ipairs(aparts(e.seat)) do
 						if p.CanCollide then V.orig[p] = true p.CanCollide = false end
@@ -8751,7 +8786,7 @@ H.safe("araclar", function()
 		table.insert(H.TOOLS, {page = "Vehicle", cards = {
 			{title = "Vehicle Fly", rows = {
 				{"tog", "vfly"},
-				{"step", "Uçuş Hızı", "vflySpeed", 20, 400, 20},
+				{"step", "Uçuş Hızı", "vflySpeed", 20, 1000, 20},
 				{"tog", "vaim"},
 				{"tog", "vhold"},
 				{"tog", "vnoclip"},
@@ -8762,7 +8797,7 @@ H.safe("araclar", function()
 			{title = "Spin (max 50000)", rows = {
 				{"tog", "vspin"},
 				{"step", "Spin Gücü", "vspinPow", 0, 50000, 2500},
-				{"stat", "Spin durumu", function() return (V.spinPaused and S.vspin) and "oyuncu yakın, durdu" or (S.vspin and "dönüyor" or "kapalı") end},
+				{"stat", "Spin durumu", function() return (V.spinPaused and S.vspin) and "40 m içinde oyuncu var, güvenlik için bekliyor" or (S.vspin and "dönüyor" or "kapalı") end},
 			}},
 			{title = "Araç Anti (yerel)", rows = {
 				{"tog", "vanti"},
@@ -9617,68 +9652,82 @@ H.safe("araclar", function()
 			end)
 		end
 
-		-- Araç kumanda paneli: Vehicle Fly açıkken ileri/geri/sol/sağ/yukarı/aşağı (sürüklenir)
+		-- Araç kumanda paneli: büyük düğmeler. Yön için oyunun joystick'i yeterli; yön tuşları isteğe bağlı.
 		H.vin = {f = 0, r = 0}
 		do
 			local pf = Instance.new("Frame")
 			pf.Name = "_AM_VPanel"
 			pf.AnchorPoint = Vector2.new(1, 1)
 			pf.Position = UDim2.new(1, -12, 1, -90)
-			pf.Size = UDim2.fromOffset(176, 256)
 			pf.BackgroundColor3 = C_BG
 			pf.BackgroundTransparency = 0.12
 			pf.Active = true
 			pf.Visible = false
 			pf.ZIndex = 20
 			pf.Parent = gui
-			corner(pf, 14)
+			corner(pf, 16)
+			local ps = Instance.new("UIStroke")
+			ps.Color, ps.Thickness, ps.Transparency = COL.accent, 1.5, 0.3
+			ps.Parent = pf
 			local sc = Instance.new("UIScale")
 			sc.Name = "_AM_BS"
 			sc.Parent = pf
-			local grip = mkLab(pf, "ARAC: yok", 10, true, GRAY, UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 14))
+			local grip = mkLab(pf, "ARAÇ: yok", 11, true, WHITE, UDim2.fromOffset(6, 4), UDim2.new(1, -12, 0, 16))
 			grip.TextXAlignment = Enum.TextXAlignment.Center
+			grip.TextTruncate = Enum.TextTruncate.AtEnd
 			grip.Active = true
 			grip.ZIndex = 21
 			makeDrag(grip, pf)
+			local arrows = {}
 			local function pb(txt, x, y, w, hh, down, up, col)
 				local b = Instance.new("TextButton")
 				b.Position, b.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, hh)
-				b.Font, b.TextSize, b.Text, b.TextColor3 = Enum.Font.GothamBold, 11, txt, WHITE
+				b.Font, b.TextSize, b.Text, b.TextColor3 = Enum.Font.GothamBold, 12, txt, WHITE
 				b.BackgroundColor3 = col
 				b.AutoButtonColor = false
+				b.TextWrapped = true
 				b.ZIndex = 21
 				b.Parent = pf
-				corner(b, 10)
-				bind(b.InputBegan, function(i) if isTap(i) then down() end end)
-				bind(b.InputEnded, function(i) if isTap(i) then up() end end)
+				corner(b, 12)
+				bind(b.InputBegan, function(i) if isTap(i) then b.BackgroundTransparency = 0.35 if down then down(b) end end end)
+				bind(b.InputEnded, function(i) if isTap(i) then b.BackgroundTransparency = 0 if up then up(b) end end end)
 				return b
 			end
+			local BLUE, RED, GRN = Color3.fromRGB(50, 120, 200), Color3.fromRGB(170, 70, 60), Color3.fromRGB(40, 130, 90)
+			local upB = pb("YUKARI", 6, 24, 98, 54, function() flyUp = 1 end, function() flyUp = 0 end, BLUE)
+			local turbo = pb("TURBO\n(basılı tut)", 110, 24, 98, 54, function() H.veh.boost = 3 end, function() H.veh.boost = 1 end, Color3.fromRGB(150, 90, 200))
+			local downB = pb("AŞAĞI", 6, 82, 98, 54, function() flyUp = -1 end, function() flyUp = 0 end, BLUE)
+			pb("DUR", 110, 82, 98, 54, function() H.vin.f, H.vin.r, flyUp = 0, 0, 0 H.veh.goal = nil H.veh.land = false H.veh.stopNow = true end, nil, RED)
+			pb("YAVAŞÇA İNDİR", 6, 140, 98, 36, function() H.veh.goal = nil H.veh.land = true end, nil, GRN)
+			pb("BANA GETİR", 110, 140, 98, 36, function() if H.vehBring then H.vehBring() end end, nil, GRN)
+			pb("HIZ -", 6, 180, 48, 30, function() CFG.vflySpeed = math.clamp(math.floor(CFG.vflySpeed * 0.75), 20, 1000) dirty = true toast("Araç hızı: " .. CFG.vflySpeed) end, nil, C_BTN)
+			pb("HIZ +", 58, 180, 48, 30, function() CFG.vflySpeed = math.clamp(math.ceil(CFG.vflySpeed * 1.35), 20, 1000) dirty = true toast("Araç hızı: " .. CFG.vflySpeed) end, nil, C_BTN)
+			pb("KAMERA", 110, 180, 48, 30, function() if H.vehCam then H.vehCam() end end, nil, C_BTN).TextSize = 10
+			pb("ARAÇ SEÇ", 162, 180, 46, 30, function() if not H.vehPick(true) then toast("Yüklü, boş araç bulunamadı") end end, nil, C_BTN).TextSize = 10
+			pb("KAPAT", 6, 214, 98, 28, function() T.vfly(false) end, nil, RED)
+			pb("YÖN TUŞLARI", 110, 214, 98, 28, function() UI.hx = UI.hx or {} UI.hx.varrows = not UI.hx.varrows dirty = true end, nil, C_BTN)
 			local MV = Color3.fromRGB(55, 70, 105)
-			pb("ILERI", 62, 20, 52, 40, function() H.vin.f = 1 end, function() H.vin.f = 0 end, MV)
-			pb("SOL", 6, 64, 52, 40, function() H.vin.r = -1 end, function() H.vin.r = 0 end, MV)
-			pb("SAG", 118, 64, 52, 40, function() H.vin.r = 1 end, function() H.vin.r = 0 end, MV)
-			pb("GERI", 62, 108, 52, 40, function() H.vin.f = -1 end, function() H.vin.f = 0 end, MV)
-			local c = pb("DUR", 62, 64, 52, 40, function() H.vin.f, H.vin.r, flyUp = 0, 0, 0 end, function() end, Color3.fromRGB(90, 50, 50))
-			pb("YUKARI", 6, 154, 80, 36, function() flyUp = 1 end, function() flyUp = 0 end, Color3.fromRGB(50, 120, 200))
-			pb("ASAGI", 90, 154, 80, 36, function() flyUp = -1 end, function() flyUp = 0 end, Color3.fromRGB(200, 90, 60))
-			local function spd(f)
-				CFG.vflySpeed = math.clamp(math.floor(CFG.vflySpeed * f + 0.5), 10, 400)
-				dirty = true
-				toast("Araç hızı: " .. CFG.vflySpeed)
-			end
-			pb("HIZ -", 6, 196, 80, 24, function() spd(0.8) end, function() end, C_BTN)
-			pb("HIZ +", 90, 196, 80, 24, function() spd(1.25) end, function() end, C_BTN)
-			pb("EN YAKIN ARACI SEC", 6, 224, 164, 26, function() if not H.vehPick(true) then toast("250 stud içinde uygun araç yok") end end, function() end, Color3.fromRGB(70, 110, 80))
+			arrows[1] = pb("İLERİ", 77, 246, 60, 40, function() H.vin.f = 1 end, function() H.vin.f = 0 end, MV)
+			arrows[2] = pb("SOL", 6, 290, 66, 40, function() H.vin.r = -1 end, function() H.vin.r = 0 end, MV)
+			arrows[3] = pb("GERİ", 77, 290, 60, 40, function() H.vin.f = -1 end, function() H.vin.f = 0 end, MV)
+			arrows[4] = pb("SAĞ", 142, 290, 66, 40, function() H.vin.r = 1 end, function() H.vin.r = 0 end, MV)
 			task.spawn(function()
 				while alive do
 					task.wait(0.3)
 					local want = S.vfly and not UI.novp
-					if want then local tn = H.vehTarget and H.vehTarget() grip.Text = "ARAC: " .. (tn or "yok") .. (H.vehOwn and H.vehOwn() or "") end
+					local ar = type(UI.hx) == "table" and UI.hx.varrows == true
+					for _, a in ipairs(arrows) do a.Visible = ar end
+					pf.Size = UDim2.fromOffset(214, ar and 336 or 248)
+					if want then
+						local tn, d = H.vehTarget(), H.vehDist and H.vehDist()
+						grip.Text = "ARAÇ: " .. (tn or "yok") .. (d and ("  ·  " .. d .. " m") or "") .. (H.vehOwn and H.vehOwn() or "")
+					end
 					if pf.Visible ~= (want and true or false) then
 						pf.Visible = want and true or false
-						if not want then H.vin.f, H.vin.r = 0, 0 end
+						if not want then H.vin.f, H.vin.r = 0, 0 H.veh.boost = 1 end
 					end
-					sc.Scale = math.clamp((CFG.btnScale or 100) / 100, 0.6, 1.8)
+					local v = gui.AbsoluteSize.Y
+					sc.Scale = math.clamp(math.min((CFG.btnScale or 100) / 100, (v - 110) / (ar and 336 or 248)), 0.6, 1.8)
 				end
 			end)
 		end
@@ -14652,7 +14701,7 @@ end)]==]},
 			if showRecent then top += 26 end
 			m.content.Position = UDim2.fromOffset(left, top)
 			m.content.Size = UDim2.new(1, -left - 14, 1, -top - 74)
-			strip.Position, strip.Size = UDim2.new(0, left, 1, -73), UDim2.new(1, -left - 14, 0, 14)
+			strip.Position, strip.Size = UDim2.new(0, left, 1, -73), UDim2.new(1, -left - 274, 0, 14)
 		end
 
 		-- 24, 25: pencere boyutu
@@ -14760,6 +14809,20 @@ end)]==]},
 				end
 				return oldHook(msg, src)
 			end
+			local info = new("TextLabel", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 1, -73), Size = UDim2.fromOffset(250, 14),
+				TextColor3 = Color3.fromRGB(150, 200, 255), Font = Enum.Font.GothamMedium, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right, Text = "", ZIndex = 3}, root2)
+			local frames, last = 0, os.clock()
+			bind(RS.RenderStepped, function() frames += 1 end)
+			task.spawn(function()
+				while alive do
+					task.wait(1)
+					local fps = math.floor(frames / math.max(0.1, os.clock() - last))
+					frames, last = 0, os.clock()
+					local ping = 0
+					pcall(function() ping = math.floor(lp:GetNetworkPing() * 2000) end)
+					info.Text = ("FPS %d  ·  %d ms  ·  %d oyuncu  ·  %s"):format(fps, ping, #Players:GetPlayers(), os.date("%H:%M"))
+				end
+			end)
 			-- 22, 23: açık özellik sayacı ve hepsini kapat
 			local function onList() local l = {} for k, v in pairs(S) do if v and T[k] and not UIKEYS[k] then l[#l + 1] = k end end return l end
 			counter = mkbtn(root2, "Açık: 0", function(b)
@@ -14891,6 +14954,123 @@ end)]==]},
 			local start = (X.home and m.pages[X.home] and X.home) or (X.last and m.pages[X.last] and X.last) or "Ana"
 			m.M.show(start)
 		end)
+	end)
+
+	-- v5.2: araç kontrolü (fly çakışması, uzaktan kumanda, indirme, getirme, hedefe sürme)
+	H.safe("v510", function()
+		if type(UI.hx) ~= "table" then UI.hx = {} end
+		local X = UI.hx
+		local V = H.veh
+		local function release()
+			V.goal, V.land, V.boost = nil, false, 1
+			flyUp = 0
+			if H.vin then H.vin.f, H.vin.r = 0, 0 end
+			V.dropAll()
+		end
+		local setFly, setVfly = T.fly, T.vfly
+		if setFly and setVfly then
+			T.vfly = function(v)
+				if v and S.fly then setFly(false) end
+				setVfly(v)
+				if not v then
+					if S.vnoclip and T.vnoclip then T.vnoclip(false) end -- havada bırakınca haritanın altına düşmesin
+					release()
+				end
+			end
+			T.fly = function(v)
+				if v then
+					for _, k in ipairs({"vfly", "vspin", "vhold", "vaim", "vnoclip"}) do
+						if S[k] and T[k] then T[k](false) end
+					end
+					release()
+					local h = hum()
+					if h and h.SeatPart then h.Sit = false h.Jump = true task.wait(0.15) end -- araçtan in, sonra uç
+				end
+				setFly(v)
+			end
+		end
+		local function target()
+			local e = V.list[#V.list]
+			if e and e.seat:IsDescendantOf(workspace) then return e, e.seat.AssemblyRootPart end
+		end
+		function H.vehDist()
+			local r = root()
+			local _, p = target()
+			return r and p and math.floor((p.Position - r.Position).Magnitude) or nil
+		end
+		function H.vehBring()
+			local r, h = root(), hum()
+			local e, p = target()
+			if not (r and p) then toast("Araç yok ya da yüklü değil") return end
+			if h and h.SeatPart then toast("Zaten araçtasın") return end
+			local occ = e.seat:IsA("VehicleSeat") and e.seat.Occupant
+			if occ and occ.Parent ~= lp.Character then toast("Araçta başkası var") return end
+			V.goal = nil
+			p.AssemblyLinearVelocity, p.AssemblyAngularVelocity = Vector3.zero, Vector3.zero
+			p.CFrame = CFrame.new(r.Position + r.CFrame.LookVector * 12 + Vector3.new(0, 4, 0)) * p.CFrame.Rotation
+			toast("Araç yanına getirildi (sunucu izin verirse kalır)")
+		end
+		function H.vehCam()
+			X.vcam = X.vcam == false
+			dirty = true
+			toast("Araç kamerası: " .. (X.vcam ~= false and "AÇIK" or "kapalı"))
+		end
+		-- uzaktan kumanda: kamera araca geçer, karakterin yerinde bekler
+		local camOn, hold = false, nil
+		bind(RS.Heartbeat, function()
+			local r, h = root(), hum()
+			local e = S.vfly and target() or nil
+			local remote = e ~= nil and r ~= nil and h ~= nil and h.SeatPart == nil
+			local cam = workspace.CurrentCamera
+			if remote and X.vcam ~= false then
+				if cam.CameraSubject ~= e.seat then cam.CameraSubject = e.seat end
+				camOn = true
+			elseif camOn then
+				camOn = false
+				if h then cam.CameraSubject = h end
+			end
+			if remote and X.vstay ~= false then
+				hold = hold or r.CFrame
+				r.CFrame = hold
+				r.AssemblyLinearVelocity = Vector3.zero
+			else
+				hold = nil
+			end
+		end)
+		bind(lp.CharacterAdded, function() hold = nil camOn = false end)
+		-- uzaktaki araç akıştan çıkmasın
+		task.spawn(function()
+			while alive do
+				task.wait(2)
+				if S.vfly or S.vspin then
+					local e = V.list[#V.list]
+					local pos = e and (e.seat:IsDescendantOf(workspace) and e.seat.Position or e.pos)
+					if pos and workspace.StreamingEnabled then pcall(function() lp:RequestStreamAroundAsync(pos, 3) end) end
+				end
+			end
+		end)
+		local pointTxt = "yok"
+		for _, pg in ipairs(H.TOOLS) do
+			if pg.page == "Vehicle" then
+				table.insert(pg.cards, 2, {title = "Kolay Kontrol", rows = {
+					{"btn", "Vehicle Fly Aç / Kapat", function() T.vfly(not S.vfly) end},
+					{"btn", "Yavaşça İndir", function() if not S.vfly then T.vfly(true) end V.goal = nil V.land = true end},
+					{"btn", "Bana Getir", function() H.vehBring() end},
+					{"btn", "Araç Kamerası Aç/Kapat", function() H.vehCam() end},
+					{"btn", function() return "Karakterim yerinde kalsın: " .. (X.vstay ~= false and "AÇIK" or "kapalı") end, function()
+						X.vstay = X.vstay == false dirty = true
+						return "Karakterim yerinde kalsın: " .. (X.vstay ~= false and "AÇIK" or "kapalı")
+					end},
+					{"btn", "Buraya Hedef Koy", function() local r = root() if r then V.point = r.Position pointTxt = math.floor(r.Position.X) .. ", " .. math.floor(r.Position.Z) toast("Hedef kondu") end end},
+					{"btn", "Aracı Hedefe Sür", function()
+						if not V.point then toast("Önce hedef koy") return end
+						if not S.vfly then T.vfly(true) end
+						V.land, V.goal = false, V.point + Vector3.new(0, 8, 0)
+					end},
+					{"stat", "Hedef", function() return pointTxt end},
+				}})
+			end
+		end
 	end)
 
 	-- Menü 1 sayfaları
@@ -15096,6 +15276,7 @@ H.m2ok, H.m2err = pcall(function()
 			Position = UDim2.new(x, 0, y, 0), Size = UDim2.new(w, 0, h, 0),
 		}, parent)
 		corner(f, 14)
+		mk("UIGradient", {Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(175, 175, 195))}, f)
 		local cst = mk("UIStroke", {Thickness = 1, Color = Color3.fromRGB(70, 70, 82), Transparency = 0.5}, f)
 		themed(cst, function() cst.Color = COL.accent:Lerp(Color3.fromRGB(70, 70, 82), 0.6) end)
 		local t = label(f, {
@@ -15142,6 +15323,10 @@ H.m2ok, H.m2err = pcall(function()
 		}, parent)
 		corner(b, 10)
 		hover(b)
+		local bs = mk("UIStroke", {Thickness = 1, Transparency = 0.75, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, b)
+		themed(bs, function() bs.Color = COL.accent end)
+		bind(b.MouseButton1Down, function() TweenService:Create(bs, TweenInfo.new(0.08), {Transparency = 0, Thickness = 2}):Play() end)
+		bind(b.MouseButton1Up, function() TweenService:Create(bs, TweenInfo.new(0.25), {Transparency = 0.75, Thickness = 1}):Play() end)
 		if cb then bind(b.Activated, function() cb(b) end) end
 		return b
 	end
