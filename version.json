@@ -1,8 +1,8 @@
 {
-  "ver": "5.0.0",
+  "ver": "5.1.0",
   "date": "2026-12-25",
   "notes": [
-    "Yeni sekmeler ve yaklaşık 100 yeni özellik",
-    "Rapor kutularındaki sayı hatası düzeltildi"
+    "6 kategori ve yeni menü düzeni",
+    "Favoriler, son kullanılanlar, kaydırma, boyutlandırma"
   ]
 }

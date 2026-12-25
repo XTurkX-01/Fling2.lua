@@ -116,6 +116,7 @@ local T = {}                 -- T[key](bool): anahtarı koddan aç/kapat
 local counts, logs = {}, {}  -- koruma sayaçları / log satırları
 local dirty = false
 local H = {pkeys = {}, BIND = {mode = false}, keyOf = {}, relabel = {}, stepRef = {}} -- yardımcılar (local sayısını düşük tutar)
+H.S0, H.CFG0 = table.clone(S), table.clone(CFG) -- "değiştirilen ayarlar" listesi için varsayılanlar
 local origZoom = lp.CameraMaxZoomDistance
 
 local function root() local c = lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
@@ -163,7 +164,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "5.0.0"
+H.VER = "5.1.0"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4140,6 +4141,10 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"5.1.0", "2026-12-25", {
+		"6 kategori (eski sekmelere Ayar'dan dönülebilir), Favoriler, son kullanılanlar",
+		"Kaydırarak sekme, yarım/tam ekran, boyutlandırma, açık özellik sayacı",
+	}},
 	{"5.0.0", "2026-12-25", {
 		"Yeni sekmeler: Arkadaş+, Sohbet+, Sunucu+, Kamera+, Dünya, Gezinme, Araç Kutusu, Eğlence, Kişisel",
 		"Bildirim süzgeçleri, arkadaşa katıl, mini harita, pusula, not defteri, oyunlar ve daha fazlası",
@@ -14261,6 +14266,7 @@ end)]==]},
 					b.Text = (X.lang == "English" and EN[n]) or n
 				end
 			end
+			if H.navApply then H.navApply() end
 		end
 		local function tname() local m = menu() return m and m.names[tsel] or "-" end
 		local function moveTab(dir)
@@ -14343,6 +14349,8 @@ end)]==]},
 				end
 			end
 		end
+
+		H.fontApply = function() if (tonumber(X.font) or 0) ~= 0 then fontApply() end end
 
 		-- 44: basılı tutunca açıklama
 		local hooked = setmetatable({}, {__mode = "k"})
@@ -14494,9 +14502,394 @@ end)]==]},
 			pcall(bgSet)
 			if (tonumber(X.font) or 0) ~= 0 then pcall(fontApply) end
 			if X.autosize then pcall(autosize) end
-			if X.home and m.pages[X.home] then pcall(m.show, X.home) end
-			if X.autob then pcall(backup) end
+						if X.autob then pcall(backup) end
 			if not X.guided then X.guided = true dirty = true H.viewer("İlk kullanım", GUIDE) end
+		end)
+	end)
+
+	-- v5.1: menü yapısı (kategoriler, favoriler, son kullanılanlar, kaydırma, boyut, açıklamalar)
+	H.safe("v509", function()
+		if type(UI.hx) ~= "table" then UI.hx = {} end
+		local X = UI.hx
+		local UIS2 = game:GetService("UserInputService")
+		local CATS = {
+			{"Koruma", "KR", {"Ana", "Anahtarlar", "Merkez", "Şüpheli", "Uyarılar", "Void", "Target"}},
+			{"Sosyal", "SS", {"Arkadaş", "Arkadaş+", "Oyuncu", "Oyuncular+", "Sohbet+", "Kaydedilenler", "Büyük Arşiv", "Sunucu+", "Tarama", "Parrot"}},
+			{"Hareket", "HR", {"Hareketler", "Vehicle", "Kontrol", "Gezinme"}},
+			{"Görünüm", "GR", {"Görsel", "ESP", "Kamera+", "Dünya"}},
+			{"Araçlar", "AR", {"Favoriler", "Araçlar", "Oyun", "Araç Kutusu", "Eğlence", "Eklentiler"}},
+			{"Sistem", "SY", {"Sistem", "Profiller", "Hatalar", "Log", "Menü", "Kişisel", "Ayar"}},
+		}
+		local catOf = {}
+		for i, c in ipairs(CATS) do for _, n in ipairs(c[3]) do catOf[n] = i end end
+		local NAV = {"6 kategori (sol)", "6 kategori (üst)", "Eski sekmeler"}
+		local NEW = {["Favoriler"] = true, ["Arkadaş+"] = true, ["Sohbet+"] = true, ["Sunucu+"] = true, ["Kamera+"] = true, ["Dünya"] = true, ["Gezinme"] = true, ["Araç Kutusu"] = true, ["Eğlence"] = true, ["Kişisel"] = true}
+		local UIKEYS = {toast = true, hud = true, clock = true, quickbar = true, counterbtn = true, v2btn = true, sfx = true}
+		local curCat = 1
+		local catBar, recentBar, strip, counter, sizeB, navB, favList
+		H.tabErr = {}
+		function H.navText() return "Sekme düzeni: " .. NAV[X.nav or 1] end
+		local function M() return H.M2 end
+		local function new(cls, props, parent)
+			local o = Instance.new(cls)
+			for k, v in pairs(props) do o[k] = v end
+			o.Parent = parent
+			return o
+		end
+		local function mkbtn(parent, text, fn, size, pos, col)
+			local b = new("TextButton", {Text = text, Size = size, Position = pos or UDim2.new(), BackgroundColor3 = col or Color3.fromRGB(40, 40, 48),
+				TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 11, BorderSizePixel = 0, TextWrapped = true, ZIndex = 3}, parent)
+			corner(b, 8)
+			if fn then bind(b.Activated, function() fn(b) end) end
+			return b
+		end
+
+		-- 28: düğme açıklamaları (ada göre)
+		local DESC = {
+			{"Kopyala", "Metni panoya kopyalar"}, {"Sil", "Seçili kaydı kaldırır"}, {"Temizle", "Listeyi boşaltır"}, {"Sıfırla", "Varsayılana döndürür"},
+			{"Yenile", "Bilgiyi günceller"}, {"Kaydet", "Şu anki durumu saklar"}, {"Yükle", "Kayıtlı olanı geri getirir"}, {"Katıl", "O sunucuya ışınlanır"},
+			{"Işınlan", "Seçilen yere gider"}, {"Git", "Seçilen yere gider"}, {"Dön", "Kayıtlı yere gider"}, {"Ekle", "Listeye yeni kayıt ekler"},
+			{"Sıralama", "Liste sırasını değiştirir"}, {"Süzgeç", "Gösterilenleri daraltır"}, {"İzle", "Kamerayı o oyuncuya verir"},
+			{"Dışa Aktar", "Dosyaya veya panoya yazar"}, {"Raporu", "Ayrıntılı döküm çıkarır"}, {"Durdur", "Çalışan işlemi keser"},
+			{"Oynat", "Seçileni başlatır"}, {"Tara", "Şimdi yeniden kontrol eder"}, {"Seç", "Sıradaki seçeneğe geçer"},
+			{":", "Basınca sıradaki değere geçer"},
+		}
+		function H.desc(title)
+			if X.desc == false then return nil end
+			for _, d in ipairs(DESC) do if title:find(d[1], 1, true) then return d[2] end end
+			return nil
+		end
+
+		-- 19, 20: kayıtlı düğmeler
+		H.btnReg = {}
+		local function recent() if type(X.recent) ~= "table" then X.recent = {} end return X.recent end
+		local function favb() if type(X.favb) ~= "table" then X.favb = {} end return X.favb end
+		local function refreshRecent() end
+		function H.used(id)
+			local r = recent()
+			local i = table.find(r, id)
+			if i then table.remove(r, i) end
+			table.insert(r, 1, id)
+			while #r > 8 do table.remove(r) end
+			dirty = true
+			refreshRecent()
+		end
+		local function label_(id) return id:match("|(.*)$") or (H.INFO2 and H.INFO2[id] and H.INFO2[id][1]) or (H.INFO and H.INFO[id] and H.INFO[id][1]) or id end
+		local function run(id)
+			local page = id:match("^(.-)|")
+			if page then
+				if H.lazy and H.lazy[page] then H.renderLazy(page) end
+				local f = H.btnReg[id]
+				if f then f() else toast("Bu düğme şu an yok: " .. label_(id)) end
+			elseif T[id] then
+				T[id](not S[id])
+				toast(label_(id) .. ": " .. (S[id] and "açık" or "kapalı"))
+			end
+		end
+		function H.renderLazy(name)
+			local f = H.lazy and H.lazy[name]
+			if not f then return end
+			H.lazy[name] = nil
+			local ok, err = pcall(f)
+			if ok and H.fontApply then pcall(H.fontApply) end
+			if not ok then H.tabErr[name] = true warn("[AdminMenu] " .. name .. " çizilemedi: " .. tostring(err)) if H.navApply then H.navApply() end end
+		end
+
+		-- 29: hata noktaları
+		local MODTAB = {v501 = "Arkadaş+", v502 = "Kişisel", v503 = "Sohbet+", v504 = "Sunucu+", v505 = "Kamera+", v506 = "Gezinme", v507 = "Araç Kutusu", v508 = "Kişisel", v400 = "Hareketler", v401 = "Büyük Arşiv", arkadas = "Arkadaş"}
+		local function dot(btn_, on)
+			local d = btn_:FindFirstChild("_dot")
+			if on and not d then
+				d = new("Frame", {Name = "_dot", Size = UDim2.fromOffset(7, 7), Position = UDim2.new(1, -5, 0, 1), BackgroundColor3 = Color3.fromRGB(255, 60, 60), BorderSizePixel = 0, ZIndex = 5}, btn_)
+				corner(d, 4)
+			elseif d and not on then d:Destroy() end
+		end
+
+		function H.navApply()
+			local m = M()
+			if not m or not catBar then return end
+			local nav = X.nav or 1
+			local hidden = type(X.hidden) == "table" and X.hidden or {}
+			for _, n in ipairs(m.names) do
+				local b = m.tabs[n]
+				if b then
+					b.Visible = (nav == 3 or (catOf[n] or 5) == curCat) and (not hidden[n] or n == "Kişisel")
+					dot(b, H.tabErr[n] == true)
+					local tag = b:FindFirstChild("_new")
+					local isNew = NEW[n] and not (type(X.visited) == "table" and X.visited[n])
+					if isNew and not tag then
+						new("TextLabel", {Name = "_new", Text = "YENİ", Size = UDim2.fromOffset(24, 9), Position = UDim2.new(0.5, -12, 1, -8), BackgroundTransparency = 1,
+							TextColor3 = Color3.fromRGB(80, 255, 150), Font = Enum.Font.GothamBold, TextSize = 8, ZIndex = 4}, b)
+					elseif tag and not isNew then tag:Destroy() end
+				end
+			end
+			for _, o in ipairs(m.dock:GetChildren()) do if o:IsA("Frame") then o.Visible = nav == 3 end end
+			catBar.Visible = nav ~= 3
+			if nav == 1 then
+				catBar.Position, catBar.Size = UDim2.fromOffset(6, 44), UDim2.new(0, 56, 1, -106)
+			else
+				catBar.Position, catBar.Size = UDim2.fromOffset(14, 44), UDim2.new(1, -28, 0, 30)
+			end
+			catBar.ScrollingDirection = nav == 1 and Enum.ScrollingDirection.Y or Enum.ScrollingDirection.X
+			catBar.AutomaticCanvasSize = nav == 1 and Enum.AutomaticSize.Y or Enum.AutomaticSize.X
+			catBar.UIListLayout.FillDirection = nav == 1 and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal
+			for i, c in ipairs(CATS) do
+				local b = catBar:FindFirstChild("C" .. i)
+				b.Size = nav == 1 and UDim2.fromOffset(54, 40) or UDim2.fromOffset(78, 28)
+				b.Text = nav == 1 and (c[2] .. "\n" .. c[1]) or c[1]
+				b.TextSize = nav == 1 and 10 or 12
+				b.BackgroundColor3 = i == curCat and COL.accent or Color3.fromRGB(40, 40, 48)
+				b.TextColor3 = i == curCat and Color3.fromRGB(20, 20, 24) or Color3.new(1, 1, 1)
+				local bad = false
+				for _, n in ipairs(c[3]) do if H.tabErr[n] then bad = true end end
+				dot(b, bad)
+			end
+			local left = nav == 1 and 68 or 14
+			local top = nav == 2 and 78 or 44
+			local showRecent = X.recentbar ~= false
+			recentBar.Visible = showRecent
+			recentBar.Position, recentBar.Size = UDim2.fromOffset(left, top), UDim2.new(1, -left - 14, 0, 22)
+			if showRecent then top += 26 end
+			m.content.Position = UDim2.fromOffset(left, top)
+			m.content.Size = UDim2.new(1, -left - 14, 1, -top - 74)
+			strip.Position, strip.Size = UDim2.new(0, left, 1, -73), UDim2.new(1, -left - 14, 0, 14)
+		end
+
+		-- 24, 25: pencere boyutu
+		local oldPlace = H.place2
+		local function applySize()
+			local m = M()
+			if not m then return end
+			local w = math.clamp(tonumber(X.ww) or 1, 0.6, 1)
+			local h = math.clamp(tonumber(X.wh) or 1, 0.55, 1)
+			m.root.Size = UDim2.fromScale(w, h)
+			m.root.Position = UDim2.new(0.5, tonumber(X.mox) or 0, h < 1 and (1 - h / 2) or 0.5, tonumber(X.moy) or 0)
+		end
+		function H.place2() if oldPlace then oldPlace() end applySize() end
+
+		refreshRecent = function()
+			if not recentBar then return end
+			for _, o in ipairs(recentBar:GetChildren()) do if o:IsA("TextButton") then o:Destroy() end end
+			for i, id in ipairs(recent()) do
+				local b = mkbtn(recentBar, label_(id), function() run(id) end, UDim2.fromOffset(96, 22))
+				b.LayoutOrder, b.TextTruncate, b.TextWrapped = i, Enum.TextTruncate.AtEnd, false
+			end
+		end
+		local function buildFav()
+			if not favList then return end
+			for _, o in ipairs(favList:GetChildren()) do if not o:IsA("UIListLayout") then o:Destroy() end end
+			local n = 0
+			local function row(t, fn) n += 1 local b = mkbtn(favList, t, fn, UDim2.new(1, -6, 0, 30)) b.LayoutOrder, b.TextSize = n, 12 return b end
+			row("+ Son kullanılanı favoriye ekle", function()
+				local id = recent()[1]
+				if not id then toast("Önce bir düğme kullan") return end
+				local f = favb()
+				if not table.find(f, id) then f[#f + 1] = id dirty = true end
+				buildFav()
+			end)
+			row(X.favdel and "Silme modu: AÇIK (dokunduğunu kaldırır)" or "Silme modu: kapalı", function() X.favdel = not X.favdel buildFav() end)
+			local stars = {}
+			for k, v in pairs(UI.fav or {}) do if v and T[k] then stars[#stars + 1] = k end end
+			table.sort(stars)
+			for _, k in ipairs(stars) do
+				row(label_(k) .. (S[k] and "  [açık]" or "  [kapalı]"), function()
+					if X.favdel then UI.fav[k] = nil dirty = true else run(k) end
+					task.defer(buildFav)
+				end)
+			end
+			for _, id in ipairs(favb()) do
+				row(label_(id), function()
+					if X.favdel then table.remove(favb(), table.find(favb(), id)) dirty = true else run(id) end
+					task.defer(buildFav)
+				end)
+			end
+		end
+
+		-- 10: değiştirilen ayarlar
+		local function changed()
+			local L = {"AÇIK/KAPALI (varsayılandan farklı):"}
+			for k, v in pairs(S) do if H.S0[k] ~= nil and H.S0[k] ~= v then L[#L + 1] = "  " .. label_(k) .. ": " .. (v and "açık" or "kapalı") end end
+			L[#L + 1] = "SAYILAR:"
+			for k, v in pairs(CFG) do if H.CFG0[k] ~= nil and H.CFG0[k] ~= v then L[#L + 1] = "  " .. k .. ": " .. tostring(H.CFG0[k]) .. " -> " .. tostring(v) end end
+			table.sort(L, function(a, b) if a:sub(1, 2) == "  " and b:sub(1, 2) == "  " then return a < b end return false end)
+			return table.concat(L, "\n")
+		end
+
+		table.insert(H.TOOLS2, {page = "Kişisel", cards = {
+			{title = "Menü Düzeni", rows = {
+				{"btn", H.navText, function() X.nav = (X.nav or 1) % 3 + 1 dirty = true H.navApply() return H.navText() end},
+				{"btn", "Son kullanılanlar satırı aç/kapat", function() X.recentbar = X.recentbar == false dirty = true H.navApply() end},
+				{"btn", "Düğme açıklamaları aç/kapat", function() X.desc = X.desc == false dirty = true toast("Menüyü yeniden açınca uygulanır") end},
+				{"btn", function() return "Gece/gündüz teması: " .. (X.autotheme and "AÇIK" or "kapalı") end, function()
+					X.autotheme = not X.autotheme dirty = true H.phase = nil
+					return "Gece/gündüz teması: " .. (X.autotheme and "AÇIK" or "kapalı")
+				end},
+				{"btn", "Değiştirilen Ayarlar", function() H.viewer("Değiştirilen ayarlar", changed()) end},
+			}},
+		}})
+
+		task.spawn(function()
+			local t0 = os.clock()
+			while alive and not H.M2 and os.clock() - t0 < 30 do task.wait(0.5) end
+			task.wait(1.2)
+			local m = H.M2
+			if not (m and alive) then return end
+			local root2 = m.root
+			catBar = new("ScrollingFrame", {BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(), ZIndex = 3}, root2)
+			new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, catBar)
+			for i, c in ipairs(CATS) do
+				local b = mkbtn(catBar, c[1], function()
+					curCat = i
+					H.navApply()
+					for _, n in ipairs(c[3]) do local tb = m.tabs[n] if tb and tb.Visible then m.M.show(n) break end end
+				end, UDim2.fromOffset(54, 40))
+				b.Name, b.LayoutOrder = "C" .. i, i
+			end
+			recentBar = new("ScrollingFrame", {BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0, CanvasSize = UDim2.new(),
+				AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, ZIndex = 3}, root2)
+			new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, recentBar)
+			-- 8: mini bildirim şeridi
+			strip = new("TextLabel", {BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(190, 190, 210), Font = Enum.Font.Gotham, TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "", ZIndex = 3}, root2)
+			local oldHook = toastHook
+			toastHook = function(msg, src)
+				if not (H.toastDrop and H.toastDrop(msg)) then
+					strip.Text = os.date("%H:%M ") .. tostring(msg)
+					local k = H.classify and H.classify(tostring(msg))
+					if k == "bad" or k == "warn" then H.alertAt, H.alertKind = os.clock(), k end
+				end
+				return oldHook(msg, src)
+			end
+			-- 22, 23: açık özellik sayacı ve hepsini kapat
+			local function onList() local l = {} for k, v in pairs(S) do if v and T[k] and not UIKEYS[k] then l[#l + 1] = k end end return l end
+			counter = mkbtn(root2, "Açık: 0", function(b)
+				if b:GetAttribute("sure") then
+					b:SetAttribute("sure", nil)
+					for _, k in ipairs(onList()) do pcall(T[k], false) end
+					toast("Açık özellikler kapatıldı")
+				else
+					b:SetAttribute("sure", true)
+					b.Text = "Hepsi kapansın mı?"
+					task.delay(3, function() b:SetAttribute("sure", nil) end)
+				end
+			end, UDim2.fromOffset(84, 30), UDim2.fromOffset(150, 6))
+			sizeB = mkbtn(root2, "Yarım / Tam", function()
+				local half = (tonumber(X.wh) or 1) < 1
+				X.wh, X.ww = half and 1 or 0.65, 1
+				dirty = true
+				applySize()
+			end, UDim2.fromOffset(66, 30), UDim2.fromOffset(238, 6))
+			local grab = mkbtn(root2, "//", nil, UDim2.fromOffset(24, 24), UDim2.new(1, -26, 1, -26))
+			local drag, from, sw, sh
+			bind(grab.InputBegan, function(i)
+				if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+					drag, from, sw, sh = i, i.Position, tonumber(X.ww) or 1, tonumber(X.wh) or 1
+				end
+			end)
+			bind(UIS2.InputChanged, function(i)
+				if drag and (i == drag or i.UserInputType == Enum.UserInputType.MouseMovement) then
+					local v, d = gui.AbsoluteSize, i.Position - from
+					X.ww = math.clamp(sw + d.X * 2 / v.X, 0.6, 1)
+					X.wh = math.clamp(sh + d.Y * 2 / v.Y, 0.55, 1)
+					applySize()
+				end
+			end)
+			bind(UIS2.InputEnded, function(i) if drag and i.UserInputType == drag.UserInputType then drag = nil dirty = true end end)
+			-- 9: kaydırarak sekme değiştirme
+			local sFrom, sAt, sTouch
+			local function inside(o, p) local a, s = o.AbsolutePosition, o.AbsoluteSize return p.X >= a.X and p.Y >= a.Y and p.X <= a.X + s.X and p.Y <= a.Y + s.Y end
+			bind(UIS2.InputBegan, function(i)
+				if i.UserInputType == Enum.UserInputType.Touch and root2.Visible and inside(m.content, i.Position) then sTouch, sFrom, sAt = i, i.Position, os.clock() end
+			end)
+			bind(UIS2.InputEnded, function(i)
+				if i ~= sTouch then return end
+				sTouch = nil
+				local d = i.Position - sFrom
+				if drag or os.clock() - sAt > 0.5 or math.abs(d.X) < 110 or math.abs(d.Y) > 60 then return end
+				local pg = m.pages[m.M.page]
+				if not pg then return end
+				for _, c in ipairs(pg:GetChildren()) do if c:IsA("ScrollingFrame") and c.ScrollingDirection == Enum.ScrollingDirection.X then return end end
+				local vis = {}
+				for _, n in ipairs(m.names) do local b = m.tabs[n] if b and b.Visible then vis[#vis + 1] = {n, b.LayoutOrder} end end
+				table.sort(vis, function(a, b) return a[2] < b[2] end)
+				for k, e in ipairs(vis) do
+					if e[1] == m.M.page then
+						local o = vis[k + (d.X < 0 and 1 or -1)]
+						if o then m.M.show(o[1]) end
+						break
+					end
+				end
+			end)
+			-- favoriler sayfası
+			local fp = m.pages["Favoriler"]
+			if fp then
+				favList = new("ScrollingFrame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+					CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, fp)
+				new("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, favList)
+			end
+			-- 18: her sekmenin üstünde arama (o sekmedeki düğmeleri süzer)
+			local function filterPage()
+				local n = m.M.page
+				if n == "Anahtarlar" or n == "Oyuncu" or not m.pages[n] then return end
+				local q = m.search.Text:lower()
+				for _, o in ipairs(m.pages[n]:GetDescendants()) do
+					local par = o.Parent
+					if o:IsA("GuiObject") and par:IsA("ScrollingFrame") and par:FindFirstChildOfClass("UIListLayout") then
+						local t
+						if o:IsA("TextButton") then t = o.Text
+						elseif o:IsA("Frame") then local l = o:FindFirstChildOfClass("TextLabel") t = l and l.Text end
+						if t then
+							local hide = q ~= "" and not t:lower():find(q, 1, true)
+							if hide and o.Visible then o:SetAttribute("AMHid", true) o.Visible = false
+							elseif not hide and o:GetAttribute("AMHid") then o:SetAttribute("AMHid", nil) o.Visible = true end
+						end
+					end
+				end
+			end
+			bind(m.search:GetPropertyChangedSignal("Text"), filterPage)
+			-- sekme açılışı: tembel çizim, kategori, son sekme
+			local show0 = m.M.show
+			m.M.show = function(n)
+				if not m.pages[n] then return end
+				H.renderLazy(n)
+				if type(X.visited) ~= "table" then X.visited = {} end
+				X.visited[n] = true
+				X.last = n
+				dirty = true
+				if catOf[n] then curCat = catOf[n] end
+				local changedPage = m.M.page ~= n
+				show0(n)
+				if n ~= "Anahtarlar" and n ~= "Oyuncu" then
+					if changedPage then m.search.Text = "" end
+					m.search.PlaceholderText = "Bu sekmede ara…"
+					m.search.Visible = true
+				end
+				if n == "Favoriler" then buildFav() end
+				H.navApply()
+			end
+			m.show = m.M.show
+			for mod, tab in pairs(MODTAB) do if H.errtxt[mod] then H.tabErr[tab] = true end end
+			if #H.fails > 0 then H.tabErr["Hatalar"] = true end
+			-- 26: balon durum rengi, 7: gece/gündüz, 22: sayaç
+			task.spawn(function()
+				while alive do
+					pcall(function()
+						local hot = H.alertAt and os.clock() - H.alertAt < 12
+						m.stroke.Color = hot and (H.alertKind == "bad" and Color3.fromRGB(255, 70, 70) or Color3.fromRGB(255, 190, 60)) or Color3.fromRGB(80, 220, 120)
+						if not counter:GetAttribute("sure") then counter.Text = "Açık: " .. #onList() .. "\nkapat" end
+						if X.autotheme then
+							local h = tonumber(os.date("%H"))
+							local p = (h >= 7 and h < 19) and 4 or 8
+							if H.phase ~= p then H.phase = p applyTheme(p) H.navApply() end
+						end
+					end)
+					task.wait(1)
+				end
+			end)
+			H.place2()
+			refreshRecent()
+			local start = (X.home and m.pages[X.home] and X.home) or (X.last and m.pages[X.last] and X.last) or "Ana"
+			m.M.show(start)
 		end)
 	end)
 
@@ -14719,6 +15112,20 @@ H.m2ok, H.m2err = pcall(function()
 			ScrollingDirection = Enum.ScrollingDirection.Y,
 		}, f)
 		mk("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, body)
+		-- başlığa dokununca kart kapanır/açılır
+		local fold = mk("TextButton", {BackgroundTransparency = 1, Text = "", Size = UDim2.new(1, 0, 0, 30)}, f)
+		local full
+		bind(fold.Activated, function()
+			if body.Visible then
+				full = f.Size
+				body.Visible = false
+				f.ClipsDescendants = true
+				f.Size = UDim2.new(full.X.Scale, full.X.Offset, 0, 36)
+			else
+				body.Visible = true
+				f.Size = full
+			end
+		end)
 		return f, body, t
 	end
 
@@ -14983,7 +15390,7 @@ H.m2ok, H.m2err = pcall(function()
 	bind(dockLay:GetPropertyChangedSignal("AbsoluteContentSize"), fitDock)
 	mk("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)}, dock)
 
-	local TAB_NAMES = {"Ana", "Anahtarlar", "Oyuncu", "Arkadaş", "Arkadaş+", "Sohbet+", "Sunucu+", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Büyük Arşiv", "Görsel", "ESP", "Oyuncular+", "Hareketler", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Hatalar", "Log", "Kamera+", "Dünya", "Gezinme", "Araç Kutusu", "Eğlence", "Kişisel", "Menü", "Ayar"}
+	local TAB_NAMES = {"Ana", "Favoriler", "Anahtarlar", "Oyuncu", "Arkadaş", "Arkadaş+", "Sohbet+", "Sunucu+", "Şüpheli", "Tarama", "Merkez", "Kaydedilenler", "Büyük Arşiv", "Görsel", "ESP", "Oyuncular+", "Hareketler", "Vehicle", "Kontrol", "Araçlar", "Oyun", "Target", "Parrot", "Void", "Eklentiler", "Sistem", "Profiller", "Uyarılar", "Hatalar", "Log", "Kamera+", "Dünya", "Gezinme", "Araç Kutusu", "Eğlence", "Kişisel", "Menü", "Ayar"}
 	local TAB_GROUP_END = {["Sunucu+"] = true, ["Büyük Arşiv"] = true, Kontrol = true, Void = true, Eklentiler = true, ["Uyarılar"] = true}
 
 	function M.show(name)
@@ -15432,9 +15839,12 @@ H.m2ok, H.m2err = pcall(function()
 		end
 		allTools = order
 	end
+	H.lazy = {}
+	local LAZY = {["Arkadaş+"] = true, ["Sohbet+"] = true, ["Sunucu+"] = true, ["Kamera+"] = true, ["Dünya"] = true, ["Gezinme"] = true,
+		["Araç Kutusu"] = true, ["Eğlence"] = true, ["Kişisel"] = true, ["Oyuncular+"] = true, ["Hareketler"] = true, ["Menü"] = true}
 	for _, pg in ipairs(allTools) do
 		local page = pages2[pg.page]
-		if page then
+		local function render()
 			local n = #pg.cards
 			local gap = 0.0125
 			local tw = 0
@@ -15456,10 +15866,25 @@ H.m2ok, H.m2err = pcall(function()
 					local k = row[1]
 					if k == "btn" then
 						local t = row[2]
-						local pb = pill(body, type(t) == "function" and t() or t, function(bb)
+						local first = type(t) == "function" and t() or t
+						local id = pg.page .. "|" .. (first:match("^[^:]+") or first)
+						local function press(bb)
 							local r = row[3](bb)
 							if type(r) == "string" then bb.Text = r end
+						end
+						local pb = pill(body, first, function(bb)
+							if H.used then H.used(id) end
+							press(bb)
 						end, ri, 30)
+						if H.btnReg then H.btnReg[id] = function() press(pb) end end
+						local d = H.desc and H.desc(first)
+						if d then
+							pb.Size = UDim2.new(1, -4, 0, 42)
+							pb.TextYAlignment = Enum.TextYAlignment.Top
+							mk("UIPadding", {PaddingTop = UDim.new(0, 6)}, pb)
+							mk("TextLabel", {BackgroundTransparency = 1, Position = UDim2.new(0, 0, 1, -18), Size = UDim2.new(1, 0, 0, 14),
+								Text = d, TextColor3 = GRAY, Font = Enum.Font.Gotham, TextSize = 10}, pb)
+						end
 						if type(t) == "function" then H.dyn[#H.dyn + 1] = {pb, t} end
 					elseif k == "tog" then
 						toggleRow(body, row[2], ri, false)
@@ -15541,10 +15966,13 @@ H.m2ok, H.m2err = pcall(function()
 				end
 			end
 		end
+		if page then
+			if LAZY[pg.page] and H.renderLazy then H.lazy[pg.page] = render else render() end
+		end
 	end
 
 	------------------------------------------------------------
-	H.M2 = {tabs = tabs2, pages = pages2, root = root2, show = M.show, names = TAB_NAMES}
+	H.M2 = {tabs = tabs2, pages = pages2, root = root2, show = M.show, names = TAB_NAMES, M = M, content = content, dock = dock, stroke = open2Stroke, search = search2}
 
 	------------------------------------------------------------
 	-- SAYFA: LOG
@@ -15619,6 +16047,14 @@ H.m2ok, H.m2err = pcall(function()
 			b.Text = H.rgbText()
 			dirty = true
 		end, 12, 32)
+		if H.navText then
+			pill(b1, H.navText(), function(b)
+				UI.hx.nav = (UI.hx.nav or 1) % 3 + 1
+				dirty = true
+				H.navApply()
+				b.Text = H.navText()
+			end, 13, 32)
+		end
 		pill(b1, H.shadowText(), function(b)
 			UI.shadow = (not UI.shadow) or nil
 			H.rgbApply()
