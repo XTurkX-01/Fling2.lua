@@ -164,7 +164,7 @@ H.RESERVED   = {W = true, A = true, S = true, D = true, Space = true, Unknown = 
 local themeIdx = 1
 local UI = {op = 0, big = UIS.TouchEnabled and not UIS.KeyboardEnabled, collapsed = {}}
 local KEYS = {} -- tuş adı -> anahtar adı
-H.VER = "5.2.0"
+H.VER = "5.2.1"
 -- TEST MODU (sorun arama): 1 = tüm özellikler ve eklentiler kapalı, 2 = ayrıca arka plan bölümleri de çalışmaz
 H.test = tonumber((typeof(getgenv) == "function" and getgenv().AM_TEST) or _G.AM_TEST)
 if H.test ~= 1 and H.test ~= 2 and H.test ~= 3 and H.test ~= 4 then H.test = nil end
@@ -4141,6 +4141,9 @@ H.safe("veri", function()
 end)
 
 H.CHANGES = {
+	{"5.2.1", "2026-12-25", {
+		"Spin oyuncu yakınken durmaz, yavaş döner",
+	}},
 	{"5.2.0", "2026-12-25", {
 		"Vehicle Fly ile normal Fly artık çakışmaz; uzaktan kumanda, yavaşça indirme, bana getir",
 		"Yeni araç paneli, yerinde dönen spin, daha detaylı görünüm",
@@ -8663,8 +8666,15 @@ H.safe("araclar", function()
 						end
 						V.spinPaused = near
 						if near then
+							-- durma: kimseyi fırlatmayacak hızda (dış kenar ~16 stud/sn) dönmeye devam et
+							local rad = 4
+							for _, pt in ipairs(aparts(e.seat)) do
+								local d = pt.Position - root0.Position
+								rad = math.max(rad, Vector2.new(d.X, d.Z).Magnitude + math.max(pt.Size.X, pt.Size.Z) / 2)
+							end
 							local c = V.cons[root0]
-							if c then c.ao.Enabled = true end
+							if c then c.ao.Enabled = false end
+							root0.AssemblyAngularVelocity = Vector3.new(0, math.min(3, 16 / rad, CFG.vspinPow), 0)
 						else
 							root0.AssemblyAngularVelocity = Vector3.new(0, math.clamp(CFG.vspinPow, 0, 50000), 0)
 						end
@@ -8797,7 +8807,7 @@ H.safe("araclar", function()
 			{title = "Spin (max 50000)", rows = {
 				{"tog", "vspin"},
 				{"step", "Spin Gücü", "vspinPow", 0, 50000, 2500},
-				{"stat", "Spin durumu", function() return (V.spinPaused and S.vspin) and "40 m içinde oyuncu var, güvenlik için bekliyor" or (S.vspin and "dönüyor" or "kapalı") end},
+				{"stat", "Spin durumu", function() return (V.spinPaused and S.vspin) and "oyuncu yakın: yavaş dönüyor" or (S.vspin and "dönüyor" or "kapalı") end},
 			}},
 			{title = "Araç Anti (yerel)", rows = {
 				{"tog", "vanti"},
